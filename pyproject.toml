@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis"
+version = "0.2.0"
+description = "Kevin's personal voice assistant — a full voice front-end to everything Pip does."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# The audio front-end. One runtime (sherpa-onnx) serves Parakeet ears,
+# Silero VAD and Kokoro; faster-whisper is the bake-off control.
+voice = ["sherpa-onnx", "faster-whisper"]
+
+[project.scripts]
+jarvis = "jarvis.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["jarvis*"]

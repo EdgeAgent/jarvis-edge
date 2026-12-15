@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presence — live surface</title>
+<!--
+  PRESENCE WEB — the live web presence surface for Kevin's assistant.
+  Spec: ../docs/PRESENCE.md + ../docs/VISUAL-STACK.md.
+  The animation parameters below are a direct port of jarvis/presence.py
+  (Presence.frame()): same modes, same glow/pulse math, so the web
+  presence behaves exactly like the tested Python state model.
+
+  KEVIN'S CORRECTIONS (2026-11-28 ~19:53–19:59 EST) — this page follows
+  them exactly:
+  1. HEAD-ONLY DEFAULT: "A fucking head. Just a head and then if you
+     wanted to call up on the widget it will pop up." The resting view
+     is Roboto's BARE HEAD ONLY — no dock, no panels, no widgets, no
+     chrome. Widgets/panels pop up ONLY when called up (tap the head),
+     float over the head view, and dismissing them returns to just
+     the head. Drive controls live in the summon layer.
+  2. FACE = THE STATIC SITE LOOK: Kevin didn't like the animated
+     eyes/mouth rig. The face is Roboto as he appears on the Robot
+     Orchestra site (getrobotorchestra.com): calm, static-style eyes,
+     a simpler mouth. No viseme mouth-shaping, no expressive eye
+     animation. The head still floats with a subtle idle breath, and
+     the gate state still turns him gold. The expressive talking-head
+     stack (met4citizen) stays documented in ../docs/HEAD-STACK.md as
+     the upgrade path — it is not the face here.
+  3. HINT BUBBLE: one small speech bubble beside the head on first
+     load, in Roboto's voice, telling the user how to activate him.
+     It fades after the first summon. Resting view = head + bubble.
+-->
+<style>
+  :root{
+    --bg:#07090f; --panel:#101623; --panel2:#0b101c; --line:#22304a;
+    --text:#e8eefc; --muted:#8fa3c8; --accent:#39c2ff; --gold:#f5b942;
+    --red:#ff5a5a; --green:#3ddc97;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    height:100%;overflow:hidden}
+  body{background:radial-gradient(1200px 700px at 50% -10%,#101a30 0%,var(--bg) 60%)}
+  /* stage — the whole viewport is the presence surface */
+  #stage{position:relative;height:100vh;height:100dvh;display:flex;
+    align-items:center;justify-content:center}
+  #headWrap{position:relative}
+  #centre{width:min(52vh,360px);height:min(52vh,360px);position:relative;cursor:pointer}
+  #centre canvas{width:100%!important;height:100%!important;display:block}
+  /* hint bubble — first load only, fades after the first summon */
+  #hintBubble{position:absolute;left:calc(100% - 8px);top:6%;width:210px;max-width:56vw;
+    background:#f4f8ff;color:#12233d;border-radius:16px;padding:11px 13px;
+    font-size:13.5px;line-height:1.45;box-shadow:0 12px 32px rgba(0,0,0,.5);
+    transition:opacity .6s ease;z-index:15}
+  #hintBubble::before{content:"";position:absolute;left:-8px;top:26px;
+    border:9px solid transparent;border-right-color:#f4f8ff;border-left:0}
+  #hintBubble b{color:#0b5fa5}
+  #hintBubble.gone{opacity:0;pointer-events:none}
+  @media (max-width:640px){ #hintBubble{left:auto;right:-6px;top:-64px;width:190px}
+    #hintBubble::before{left:auto;right:34px;top:auto;bottom:-8px;
+      border:9px solid transparent;border-top-color:#f4f8ff;border-bottom:0} }
+  /* summon layer — everything that is NOT the resting view lives here */
+  #summon{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;
+    width:min(780px,96vw);background:rgba(13,19,34,.96);border:1px solid var(--line);
+    border-radius:18px;padding:12px 14px 14px;z-index:40;
+    box-shadow:0 24px 60px rgba(0,0,0,.6);max-height:62vh;overflow-y:auto}
+  #summon.hidden{display:none}
+  #summon .top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  #summon .top .nm{font-size:16px;font-weight:650}
+  #summon .top .live{color:var(--green);font-size:11.5px;font-weight:600;letter-spacing:.08em}
+  #putAway{margin-left:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:10px;padding:6px 12px;font-size:13px;cursor:pointer}
+  #putAway:hover{border-color:var(--accent)}
+  #stateLabel{margin-top:6px;font-size:13.5px;color:var(--muted)}
+  #stateLabel b{color:var(--text);text-transform:capitalize}
+  #frameReadout{font-size:11.5px;color:#5f7194;font-variant-numeric:tabular-nums;min-height:16px}
+  .intro{margin-top:4px;font-size:13px}
+  .intro .say{font-size:12px;color:var(--muted)}
+  /* first-run strip (summon layer only) */
+  .firstrun{display:flex;gap:8px;align-items:center;padding:8px 0 0;flex-wrap:wrap}
+  .firstrun .step{background:var(--panel);border:1px solid var(--line);border-radius:999px;
+    padding:4px 11px;font-size:12px;color:var(--muted)}
+  .firstrun .step b{color:var(--text);font-weight:600}
+  .firstrun .step.done{border-color:#1f4d3a;color:#b9f4dd}
+  .firstrun .arrow{color:var(--muted)}
+  /* state drive */
+  .drive{display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap;margin-top:10px}
+  .drive button,.genbar button{background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:10px;padding:8px 13px;font-size:13px;cursor:pointer}
+  .drive button:hover,.genbar button:hover{border-color:var(--accent)}
+  .drive button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .drive button.gate.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+  /* orb dock */
+  #dock{display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap;margin:12px auto 0}
+  #dock button{background:linear-gradient(180deg,#131c30,#0d1424);color:var(--text);
+    border:1px solid var(--line);border-radius:14px;padding:10px 16px;font-size:14px;cursor:pointer;min-width:104px}
+  #dock button:hover{border-color:var(--accent)}
+  #dock button .k{display:block;font-size:10.5px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+  /* generate bar */
+  .genbar{display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap;margin-top:12px}
+  .genbar .lbl{font-size:13px;color:var(--muted);align-self:center}
+  .honest{margin-top:10px;color:#5f7194;font-size:12px}
+  /* floating widgets */
+  .widget{position:absolute;width:320px;max-width:92vw;background:var(--panel);
+    border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.55);
+    overflow:hidden;z-index:20}
+  .widget .bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--panel2);
+    cursor:grab;user-select:none;touch-action:none}
+  .widget .bar:active{cursor:grabbing}
+  .widget .bar .t{font-weight:600;font-size:13.5px}
+  .widget .bar .tag{font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+  .widget .bar .x{margin-left:auto;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;line-height:1}
+  .widget .body{padding:12px 14px;font-size:13.5px;line-height:1.5}
+  .widget .body h4{margin:0 0 6px;font-size:13px}
+  .widget ul{margin:4px 0 8px;padding-left:17px}
+  .widget li{margin:3px 0}
+  .muted{color:var(--muted)} .small{font-size:12px}
+  .goal{border-top:1px solid var(--line);padding:8px 0}
+  .goal:first-child{border-top:none;padding-top:0}
+  .goal .gt{font-weight:600}
+  .big{font-size:30px;font-weight:700}
+  .row{display:flex;justify-content:space-between;gap:10px}
+  /* daily report slideshow */
+  .slide{display:none}.slide.on{display:block}
+  .slidenav{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .slidenav button{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12.5px}
+  @media (max-width:560px){ .widget{width:300px} #dock button{min-width:30vw} }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="headWrap">
+    <div id="centre" aria-label="Roboto — tap to bring up the tools" title="Tap Roboto to bring up the tools"></div>
+    <div id="hintBubble" role="note">Hey, I'm <b>Roboto</b>! Tap my head — or say <b>“hey, robot”</b> — and my tools pop up.</div>
+  </div>
+
+  <!-- SUMMON LAYER: hidden at rest. The head alone is the resting view. -->
+  <div id="summon" class="hidden">
+    <div class="top">
+      <span class="nm" id="productName">Roboto</span>
+      <span class="live">● LIVE</span>
+      <button id="putAway" aria-label="Put the tools away">Put away ✕</button>
+    </div>
+    <div class="intro">I'm <b>Roboto</b> — I run your day: your leads, your builds, your schedule.
+      <span class="say">Say: <b style="color:var(--text)">“hey, robot”</b></span></div>
+    <div id="stateLabel">State: <b id="stateName">idle</b> — <span id="stateDesc">calm, static site face, gentle float</span></div>
+    <div id="frameReadout"></div>
+
+    <div class="drive" role="group" aria-label="Drive the presence state">
+      <button data-state="idle" class="on">Idle</button>
+      <button data-state="listening">Listening</button>
+      <button data-state="thinking">Thinking</button>
+      <button data-state="working">Working</button>
+      <button data-state="speaking">Speaking</button>
+      <button data-state="confirming" class="gate">At the gate</button>
+      <button data-state="error">Error</button>
+      <button id="micBtn" title="Use your real microphone to drive Listening">🎙 Use my mic</button>
+    </div>
+
+    <nav id="dock" aria-label="Orb dock">
+      <button data-panel="goals"><span class="k">Dock</span>Goals</button>
+      <button data-panel="report"><span class="k">Dock</span>Daily Report</button>
+      <button data-panel="weather"><span class="k">Dock</span>Weather</button>
+      <button data-panel="notes"><span class="k">Dock</span>Notes</button>
+      <button data-panel="mail"><span class="k">Dock</span>Mail</button>
+      <button data-panel="activity"><span class="k">Dock</span>Activity</button>
+    </nav>
+
+    <div class="genbar">
+      <span class="lbl">No widget for it? Generate one on the fly:</span>
+      <button id="genBtc">₿ Bitcoin price chart</button>
+      <button id="genWx">🌦 London weather widget</button>
+    </div>
+
+    <div class="firstrun" aria-label="First run">
+      <span class="step done"><b>1 · Install</b> — one command / double-click the app</span><span class="arrow">→</span>
+      <span class="step done"><b>2 · First run</b> — models load, voice loop wakes</span><span class="arrow">→</span>
+      <span class="step done"><b>3 · Presence live</b> — you are looking at it</span>
+    </div>
+    <div class="honest">Web presence surface. The native Windows free-floating windows ride with the desktop (Nitro) run —
+      this page is the same presence model, live in the browser.</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+/* ============ CONFIG — the ONE branding slot ============ */
+const CONFIG = { name: "Roboto" };   // DECIDED 2026-11-28 ~19:20 EST: Roboto is the face.
+                                       // Name lives in this ONE slot; centrepiece swappable below.
+document.getElementById('productName').textContent = CONFIG.name;
+document.title = CONFIG.name + " — live surface";
+
+/* ============ Presence.frame() — direct port of jarvis/presence.py ============ */
+const ORB_MODES = { idle:"breathing", listening:"reactive_input", transcribing:"working",
+  thinking:"working", speaking:"reactive_output", confirming:"attentive",
+  working:"working", error:"alert" };
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const T0 = performance.now()/1000;
+function presenceFrame(state, micLevel=0, ttsLevel=0){
+  const now = performance.now()/1000, t = now - T0;
+  const mode = ORB_MODES[state] || "breathing";
+  if(mode==="breathing"){ const glow = 0.475 + 0.125*Math.sin(2*Math.PI*0.25*t);
+    return {mode, glow, pulse:0.08, pulseHz:0.25, source:"none", level:0}; }
+  if(mode==="reactive_input"){ const l = clamp01(micLevel);
+    return {mode, glow:0.45+0.45*l, pulse:l, pulseHz:2+6*l, source:"mic", level:l}; }
+  if(mode==="reactive_output"){ const l = clamp01(ttsLevel);
+    return {mode, glow:0.5+0.45*l, pulse:l, pulseHz:2+5*l, source:"tts", level:l}; }
+  if(mode==="working"){ const p = 0.4 + 0.2*Math.sin(2*Math.PI*1.2*t);
+    return {mode, glow:0.65, pulse:p, pulseHz:1.2, source:"internal", level:p}; }
+  if(mode==="attentive"){ return {mode, glow:0.8, pulse:0.15, pulseHz:0.8, source:"none", level:0}; }
+  const blink = 0.5 + 0.5*Math.sin(2*Math.PI*2*t);
+  return {mode, glow:0.4+0.5*blink, pulse:0.3, pulseHz:2, source:"none", level:0};
+}
+
+/* ============ Centrepiece seam — swap the implementation, nothing else changes ============ */
+/* PARKED (Kevin, 2026-11-28 ~19:20 EST): the orb renderer. Kept, not
+   deleted — it is no longer the face. Roboto head is below. */
+const CentrepieceOrb = (() => {
+  if(typeof THREE === 'undefined') return { mount(){}, setFrame(){} };  // parked renderer must never take the page down
+  let renderer, scene, camera, mesh, uniforms, raf, el;
+  const GOLD = new THREE.Color(0xf5b942), CYAN = new THREE.Color(0x39c2ff), RED = new THREE.Color(0xff5a5a);
+  function mount(target){
+    el = target;
+    renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    el.appendChild(renderer.domElement);
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100); camera.position.z = 4.4;
+    uniforms = {
+      uTime:{value:0}, uGlow:{value:0.5}, uPulse:{value:0.1}, uPulseHz:{value:0.25},
+      uColor:{value:CYAN.clone()}, uLevel:{value:0}
+    };
+    const geo = new THREE.IcosahedronGeometry(1.35, 48);
+    const mat = new THREE.ShaderMaterial({
+      uniforms, transparent:true,
+      vertexShader:`
+        uniform float uTime,uPulse,uPulseHz,uLevel;
+        varying vec3 vN; varying vec3 vW;
+        void main(){
+          vec3 p = position;
+          float w = sin(normal.x*4.0 + uTime*uPulseHz*2.0) * cos(normal.y*3.0 - uTime*uPulseHz*1.4)
+                  + sin(normal.z*5.0 + uTime*uPulseHz*1.2);
+          float amp = 0.05 + uPulse*0.30 + uLevel*0.12;
+          p += normal * w * amp;
+          vN = normalize(normalMatrix * normal);
+          vec4 wp = modelMatrix * vec4(p,1.0); vW = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader:`
+        uniform vec3 uColor; uniform float uGlow,uTime;
+        varying vec3 vN; varying vec3 vW;
+        void main(){
+          vec3 V = normalize(cameraPosition - vW);
+          float fres = pow(1.0 - abs(dot(V, normalize(vN))), 2.2);
+          vec3 col = uColor * (0.35 + uGlow*0.9) + uColor * fres * 1.6;
+          float core = smoothstep(0.9, 0.2, length(vN.xy - vec2(0.0,0.05)));
+          col += uColor * core * 0.35 * uGlow;
+          gl_FragColor = vec4(col, 0.92);
+        }`
+    });
+    mesh = new THREE.Mesh(geo, mat); scene.add(mesh);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(1.62, 32, 32),
+      new THREE.MeshBasicMaterial({color:0x1b3a5f, transparent:true, opacity:0.16, side:THREE.BackSide}));
+    scene.add(halo);
+    const size = () => { const w = el.clientWidth, h = el.clientHeight;
+      renderer.setSize(w,h); camera.aspect = w/h; camera.updateProjectionMatrix(); };
+    size(); addEventListener('resize', size);
+    const loop = () => { raf = requestAnimationFrame(loop);
+      uniforms.uTime.value = performance.now()/1000;
+      mesh.rotation.y += 0.0016; mesh.rotation.x = Math.sin(uniforms.uTime.value*0.11)*0.08;
+      renderer.render(scene, camera); };
+    loop();
+  }
+  function setFrame(f, state){
+    if(!uniforms) return;
+    uniforms.uGlow.value = f.glow; uniforms.uPulse.value = f.pulse;
+    uniforms.uPulseHz.value = f.pulseHz; uniforms.uLevel.value = f.level;
+    const target = state==="confirming" ? GOLD : state==="error" ? RED : CYAN;
+    uniforms.uColor.value.lerp(target, 0.06);
+  }
+  return { mount, setFrame };
+})();
+
+/* ============ THE FACE — Roboto, the STATIC SITE look (Kevin, 2026-11-28 ~19:59 EST) ============
+   Bare floating head, NO box/frame ever. The face is the calm site
+   Roboto: static-style LED eyes, one simple smile — NO viseme mouth,
+   NO expressive eye rig (no happy/worry shapes, no blinking, no
+   glancing). What still moves: a subtle idle breath/bob on the whole
+   head, and the gate state turns him gold (glow + antenna). The
+   expressive talking-head stack stays in docs/HEAD-STACK.md as the
+   upgrade path. Same seam: mount / setFrame(frame, loopState). */
+const CentrepieceHead = (() => {
+  let root, parts = {};
+  const SVG = `
+  <svg viewBox="0 0 300 300" width="100%" height="100%" role="img" aria-label="Roboto">
+    <defs>
+      <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#dfe9f7"/><stop offset="0.55" stop-color="#9fb6d4"/>
+        <stop offset="1" stop-color="#6f89ab"/>
+      </linearGradient>
+      <radialGradient id="face" cx="0.5" cy="0.42" r="0.75">
+        <stop offset="0" stop-color="#16263f"/><stop offset="1" stop-color="#0a1424"/>
+      </radialGradient>
+    </defs>
+    <g id="headG">
+      <line x1="150" y1="34" x2="150" y2="66" stroke="#8fa9c9" stroke-width="7" stroke-linecap="round"/>
+      <circle id="antBall" cx="150" cy="26" r="11" fill="#39c2ff"/>
+      <rect x="18" y="140" width="20" height="56" rx="9" fill="#7e97b8"/>
+      <rect x="262" y="140" width="20" height="56" rx="9" fill="#7e97b8"/>
+      <rect x="34" y="62" width="232" height="196" rx="86" fill="url(#shell)"/>
+      <rect x="52" y="80" width="196" height="160" rx="70" fill="url(#face)"/>
+      <circle cx="112" cy="140" r="15" fill="#54d8ff"/>
+      <circle cx="188" cy="140" r="15" fill="#54d8ff"/>
+      <circle cx="117" cy="134" r="5" fill="#eaf9ff"/>
+      <circle cx="193" cy="134" r="5" fill="#eaf9ff"/>
+      <path d="M118 196 Q150 218 182 196" fill="none" stroke="#54d8ff"
+            stroke-width="7" stroke-linecap="round"/>
+      <circle cx="76" cy="182" r="7" fill="#ff9db1" opacity="0.35"/>
+      <circle cx="224" cy="182" r="7" fill="#ff9db1" opacity="0.35"/>
+    </g>
+  </svg>`;
+  function mount(el){
+    root = document.createElement('div');
+    root.style.cssText = "width:100%;height:100%;filter:drop-shadow(0 14px 28px rgba(0,0,0,.5))";
+    root.innerHTML = SVG; el.appendChild(root);
+    parts.headG = root.querySelector('#headG');
+    parts.antBall = root.querySelector('#antBall');
+  }
+  function setFrame(f, state){
+    if(!root) return;
+    const t = performance.now()/1000;
+    // the ONLY face motion: a subtle idle breath/bob on the whole head
+    const bob = Math.sin(t*1.1)*3 + Math.sin(t*0.45)*1.5;
+    parts.headG.setAttribute('transform',
+      `translate(0 ${bob.toFixed(1)}) rotate(${(Math.sin(t*0.5)*1.1).toFixed(2)} 150 160)`);
+    // the gate turns him gold; error tints red; the face itself never changes
+    parts.antBall.setAttribute('fill',
+      state==="confirming" ? "#f5b942" : state==="error" ? "#ff5a5a" : "#39c2ff");
+    root.style.filter = state==="confirming"
+      ? "drop-shadow(0 0 26px rgba(245,185,66,.75))" : state==="error"
+      ? "drop-shadow(0 0 22px rgba(255,90,90,.6))" : "drop-shadow(0 14px 28px rgba(0,0,0,.5))";
+  }
+  return { mount, setFrame };
+})();
+const Centrepiece = CentrepieceHead;
+Centrepiece.mount(document.getElementById('centre'));
+
+/* ============ Summon layer — tap the head, tools pop up; put away, head only ============ */
+const summonEl = document.getElementById('summon');
+const hintBubble = document.getElementById('hintBubble');
+let summoned = false;
+function summon(){
+  summoned = true;
+  summonEl.classList.remove('hidden');
+  hintBubble.classList.add('gone');           // the hint has done its job
+  setTimeout(()=> hintBubble.style.display = 'none', 700);
+}
+function putAway(){
+  summoned = false;
+  summonEl.classList.add('hidden');
+  document.querySelectorAll('.widget').forEach(w=>w.remove());
+  panelCount = 0;
+}
+document.getElementById('centre').addEventListener('click', ()=>{
+  summoned ? putAway() : summon();
+});
+document.getElementById('putAway').addEventListener('click', putAway);
+
+/* ============ State drive (demo, inside the summon layer) ============ */
+let state = "idle", micStream=null, micAnalyser=null, micData=null;
+const DESCS = { idle:"calm, static site face, gentle float", listening:"listening — your voice level drives the presence glow",
+  thinking:"thinking — working it out", working:"focused — task running",
+  speaking:"speaking — the calm site face stays; the voice does the talking", confirming:"the gate — gold, awaiting your word",
+  error:"alert — something needs attention", transcribing:"thinking — working it out" };
+const stateName = document.getElementById('stateName'), stateDesc = document.getElementById('stateDesc'),
+      readout = document.getElementById('frameReadout');
+function fakeLevel(kind, t){ // demo voice envelope when no live feed is attached
+  const s = Math.sin(t*2.1)*0.5+0.5, s2 = Math.sin(t*5.7)*0.5+0.5, s3 = Math.sin(t*11.3)*0.5+0.5;
+  return clamp01((s*0.45 + s2*0.3 + s3*0.25) * (kind==="tts" ? 0.9 : 1.0));
+}
+function micLevel(){
+  if(micAnalyser){ micAnalyser.getByteTimeDomainData(micData);
+    let sum=0; for(let i=0;i<micData.length;i++){ const v=(micData[i]-128)/128; sum+=v*v; }
+    return clamp01(Math.sqrt(sum/micData.length)*3.2); }
+  return fakeLevel("mic", performance.now()/1000);
+}
+document.querySelectorAll('.drive button[data-state]').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('.drive button[data-state]').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on'); state = b.dataset.state;
+    stateName.textContent = state==="confirming" ? "confirming (gate)" : state;
+    stateDesc.textContent = DESCS[state] || "";
+  });
+});
+document.getElementById('micBtn').addEventListener('click', async (e)=>{
+  if(micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream=null; micAnalyser=null;
+    e.target.textContent = "🎙 Use my mic"; return; }
+  try{
+    micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    const ctx = new AudioContext(); const src = ctx.createMediaStreamSource(micStream);
+    micAnalyser = ctx.createAnalyser(); micAnalyser.fftSize = 1024;
+    micData = new Uint8Array(micAnalyser.fftSize); src.connect(micAnalyser);
+    e.target.textContent = "🎙 Mic live — tap to stop";
+    document.querySelector('[data-state="listening"]').click();
+  }catch(err){ e.target.textContent = "🎙 Mic blocked — demo level running"; }
+});
+(function tick(){
+  const t = performance.now()/1000;
+  const f = presenceFrame(state, micLevel(), fakeLevel("tts", t));
+  Centrepiece.setFrame(f, state);
+  readout.textContent = `mode ${f.mode} · glow ${f.glow.toFixed(2)} · pulse ${f.pulse.toFixed(2)} @ ${f.pulseHz.toFixed(1)} Hz · level source: ${f.source}`;
+  requestAnimationFrame(tick);
+})();
+
+/* ============ REAL DATA (baked at build, sources labelled) ============ */
+const DATA = {
+  weather: { // weather.com, London ON — fetched Sat 2026-11-28 ~19:15 EST
+    now:"Mostly cloudy · 4°C", humidity:"84%", wind:"SW 13 km/h", pressure:"1008 hPa, rising",
+    aqi:"46 (Good)", sunset:"4:52 PM", tonight:"Cloudy, 4°C, gusts to 32 km/h",
+    tomorrow:"Sun Nov 29 — high 9°C, rain moving in through the afternoon (heavy by evening)",
+    source:"weather.com — London, ON · snapshot Sat Nov 28, 2026, ~7:15 PM EST" },
+  goals: [ // user_goal records, active
+    { t:"$10,000 a month in income", s:"SquaresUp is live at squaresup.ca with PayPal billing and a 7-day trial; launch posts approved, waiting on Kevin's one-pass go. Sales check Nov 28: $0 so far — money in first, no ad spend until revenue exists." },
+    { t:"Chrome Extension Factory — daily builds & Store launches", s:"No build on November 28; the next Factory run lands November 29." } ],
+  schedule: [ { t:"Call Nolan (WellnessLiving)", w:"Sun Nov 29 · 9:00 AM" } ], // jarvis/state/schedule.json
+  activity: [ // Sat Nov 28, 2026 — real work, from the day's record
+    "Jarvis v1 built & packaged — voice loop, approval gate, memory packing; presence state model tested",
+    "Agency Agents roster (144+ specialists) imported as the crew backbone",
+    "Tool Scout skill built and registered",
+    "Memory in a Box — sandbox + demo videos done; the 300 scored it 7.5 overall / 7.6 trust / 43% would-clone",
+    "Bug Exterminator daily hunt — candidate UR-1 tested and disproven clean; nothing filed",
+    "GitHub — Phone Hands v0.3.2 and the GTAsix backup pushed; five repos queued for creation",
+    "Jeff Kaltman (Cincinnati) pack — 3 owner numbers still unverified; ring-check lanes blocked (one wallet frozen at $0, one at its daily cap)" ],
+  report: [
+    { h:"Money", b:"$150 CAD in motion (three $50 first packs: Cameron, Ali Ahmed, Jeff) · $0 closed · $0 product sales today. PayPal verified: no payment received." },
+    { h:"Built today", b:"Jarvis v1 end-to-end (79/79 tests on the final pass), the crew roster import, Tool Scout, the Memory in a Box sandbox, and this presence layer." },
+    { h:"Blocked", b:"Jeff's ring checks wait on a Vapi top-up (your card, in Vapi billing) or tomorrow's cap reset. Five GitHub repos wait on a 1-minute create in your signed-in browser each." },
+    { h:"Next", b:"Lesson 1 drops Sat Dec 5, 7 PM Toronto. Cameron's sample sends the moment he replies with an email. SquaresUp launch posts are approved and waiting on your go." } ]
+};
+
+/* ============ Floating widgets — draggable, stay where dropped, closable ============ */
+const stage = document.getElementById('stage');
+let zTop = 30;
+function spawnWidget(title, tag, bodyHTML, x, y){
+  const w = document.createElement('div'); w.className = 'widget';
+  w.style.left = x+'px'; w.style.top = y+'px'; w.style.zIndex = ++zTop;
+  w.innerHTML = `<div class="bar"><span class="t">${title}</span><span class="tag">${tag}</span>
+    <button class="x" aria-label="Close">✕</button></div><div class="body">${bodyHTML}</div>`;
+  stage.appendChild(w);
+  const bar = w.querySelector('.bar');
+  bar.addEventListener('pointerdown', e=>{
+    if(e.target.classList.contains('x')) return;
+    w.style.zIndex = ++zTop;
+    const r = stage.getBoundingClientRect(), wr = w.getBoundingClientRect();
+    const dx = e.clientX - wr.left, dy = e.clientY - wr.top;
+    const move = ev => { w.style.left = Math.max(0, Math.min(ev.clientX - r.left - dx, r.width - 60))+'px';
+                         w.style.top  = Math.max(0, ev.clientY - r.top - dy)+'px'; };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+  w.querySelector('.x').addEventListener('click', ()=> w.remove());
+  return w;
+}
+function stageSpot(i){ const r = stage.getBoundingClientRect();
+  return [ Math.max(8, r.width - 360 - (i%2)*30), 20 + i*36 ]; }
+
+const PANELS = {
+  goals(){ return DATA.goals.map(g=>`<div class="goal"><div class="gt">${g.t}</div><div class="muted">${g.s}</div></div>`).join('')
+    + `<p class="small muted">Kevin's live goal records — Goals lives here in the dock, one tap from the head.</p>`; },
+  report(){ return DATA.report.map((s,i)=>`<div class="slide ${i===0?'on':''}"><h4>${i+1}/${DATA.report.length} · ${s.h}</h4><p>${s.b}</p></div>`).join('')
+    + `<div class="slidenav"><button class="pv">← Prev</button><button class="nx">Next →</button><span class="muted small">Daily report — slideshow form, per spec</span></div>`; },
+  weather(){ const w = DATA.weather; return `<div class="big">${w.now}</div>
+    <div class="row"><span class="muted">Humidity</span><span>${w.humidity}</span></div>
+    <div class="row"><span class="muted">Wind</span><span>${w.wind}</span></div>
+    <div class="row"><span class="muted">Pressure</span><span>${w.pressure}</span></div>
+    <div class="row"><span class="muted">Air quality</span><span>${w.aqi}</span></div>
+    <div class="row"><span class="muted">Sunset</span><span>${w.sunset}</span></div>
+    <p><b>Tonight:</b> ${w.tonight}<br><b>Tomorrow:</b> ${w.tomorrow}</p>
+    <p class="small muted">${w.source}</p>`; },
+  notes(){ return DATA.schedule.map(s=>`<div class="goal"><div class="gt">${s.t}</div><div class="muted">${s.w}</div></div>`).join('')
+    + `<p class="small muted">From the assistant's own schedule store. A free-form notes pad isn't wired on this web surface yet — labelled honestly, nothing invented.</p>`; },
+  mail(){ return `<p>The assistant's own mailbox is spec'd in OPERATIONS.md (its own AgentMail address, tracks all mail).</p>
+    <p class="small muted">Live mail feed is NOT wired into this web surface yet — no messages shown rather than fake ones.</p>`; },
+  activity(){ return `<ul>${DATA.activity.map(a=>`<li>${a}</li>`).join('')}</ul>
+    <p class="small muted">Saturday Nov 28, 2026 — from the day's real work record.</p>`; }
+};
+const TITLES = { goals:"Goals", report:"Daily Report", weather:"Weather — London, ON",
+  notes:"Notes & Schedule", mail:"Mail", activity:"Activity — today" };
+let panelCount = 0;
+document.querySelectorAll('#dock button').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    const k = b.dataset.panel, [x,y] = stageSpot(panelCount++);
+    const w = spawnWidget(TITLES[k], "orb dock", PANELS[k](), x, y);
+    if(k==="report"){ let i = 0; const slides = w.querySelectorAll('.slide');
+      const show = n => { slides.forEach((s,j)=> s.classList.toggle('on', j===n)); };
+      w.querySelector('.nx').addEventListener('click', ()=>{ i=(i+1)%slides.length; show(i); });
+      w.querySelector('.pv').addEventListener('click', ()=>{ i=(i-1+slides.length)%slides.length; show(i); }); }
+  });
+});
+
+/* ============ On-the-fly widget generation ============ */
+document.getElementById('genWx').addEventListener('click', ()=>{
+  const [x,y] = stageSpot(panelCount++);
+  spawnWidget("Weather — London, ON", "generated on the fly", PANELS.weather(), x, y);
+});
+document.getElementById('genBtc').addEventListener('click', async ()=>{
+  const [x,y] = stageSpot(panelCount++);
+  const w = spawnWidget("Bitcoin — BTC/USDT", "generated on the fly",
+    `<div class="btcprice big">…</div><div class="btcchart" style="height:180px"></div>
+     <p class="small muted btcnote">Loading live candles from Binance public data…</p>`, x, y);
+  try{
+    const res = await fetch("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=72");
+    const raw = await res.json();
+    const data = raw.map(k=>({ time: Math.floor(k[0]/1000), value: parseFloat(k[4]) }));
+    const el = w.querySelector('.btcchart');
+    const chart = LightweightCharts.createChart(el, { width: el.clientWidth, height: 180,
+      layout:{ background:{color:'transparent'}, textColor:'#8fa3c8' },
+      grid:{ vertLines:{color:'#1b2740'}, horzLines:{color:'#1b2740'} },
+      timeScale:{ timeVisible:true } });
+    chart.addLineSeries({ color:'#f5b942', lineWidth:2 }).setData(data);
+    chart.timeScale().fitContent();
+    const last = data[data.length-1].value;
+    w.querySelector('.btcprice').textContent = "$" + last.toLocaleString(undefined,{maximumFractionDigits:0});
+    w.querySelector('.btcnote').textContent = "Live — Binance public API, hourly closes, last 72h. Generated on request; not a standing widget.";
+  }catch(err){
+    w.querySelector('.btcprice').textContent = "—";
+    w.querySelector('.btcnote').textContent = "Live price fetch was blocked from this browser — the widget generated fine; the data feed didn't answer. No number shown rather than a stale one.";
+  }
+});
+</script>
+</body>
+</html>

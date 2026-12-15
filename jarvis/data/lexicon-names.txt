@@ -1,0 +1,12 @@
+# Custom Kokoro lexicon entries — names the stock sherpa-onnx lexicons
+# (lexicon-us-en.txt / lexicon-gb-en.txt, multi-lang v1_1) do NOT carry.
+# The sherpa lexicon tokenizer silently SKIPS out-of-vocabulary words
+# (found by running it, 2026-11-28: it dropped "Kevin" and "Jarvis"
+# from a test sentence). KokoroMouth appends this file to the model's
+# lexicon list so Roboto can say his owner's name — and his own.
+# Format matches the stock lexicons: lowercase word, then the
+# space-separated misaki phone set used by tokens.txt.
+kevin k ˈ ɛ v ɪ n
+kevin's k ˈ ɛ v ɪ n z
+jarvis ʤ ˈ ɑ ɹ v ɪ s
+jarvis's ʤ ˈ ɑ ɹ v ɪ s ɪ z
