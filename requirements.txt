@@ -1,4 +1,11 @@
-fastapi>=0.115.0
-uvicorn[standard]>=0.34.0
-pydantic>=2.10.0
-playwright>=1.49.0
+# Jarvis's own venv (the gtavi-venv faster-whisper is broken by a PyAV
+# clash — never share it). Install with:
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# One runtime (sherpa-onnx) serves Parakeet ears, Silero VAD and
+# Kokoro; onnxruntime is only for the Smart Turn v3 detector;
+# faster-whisper is the ears bake-off control.
+# PyInstaller is a build-time-only tool — build-windows.bat installs
+# it separately; it does not belong in the runtime requirements.
+sherpa-onnx
+onnxruntime
+faster-whisper
