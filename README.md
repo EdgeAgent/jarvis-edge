@@ -1,136 +1,320 @@
-<div align="center">
+# Jarvis — Kevin's personal voice assistant
 
-<img src="docs/assets/banner.png" alt="Jarvis-Edge — the local-first executive command center" width="100%" />
+**Jarvis is a full voice front-end to EVERYTHING Pip does — not a
+limited assistant.** Kevin, verbatim: *"Yeah, everything. Do whatever
+I do — do whatever I say."* Whatever Kevin says, Jarvis does: the same
+capability set as Pip (builds, research, outreach, running his
+systems, memory, scheduling, all of it), voice-first, and the same
+approval gate on consequential actions. **Parity law: if Pip can do
+it in chat, Jarvis's job is to do it from speech.** Scheduling,
+search, scraping — those are examples of the general rule, not the
+boundary of it.
 
-# ⚡ Jarvis-Edge
+> **PRESENCE — SETTLED (2026-12-01, Kevin's locked correction of
+> 2026-11-28; rename completed Round 2, 2026-12-01):** the
+> face/presence is **Roboto's bare floating head** — no box, no
+> frame. The pie's core is **Jarvis's state display**, mirroring
+> Roboto's state; the reactor orb is **RETIRED**. The orb-era naming
+> has been renamed in the code and docs (`CORE_MODES`, `CoreFrame`,
+> `VoiceLoop.core_frame`, `config.PresenceConfig` with
+> `form = "roboto-head"`, `docs/PRESENCE.md`); old names survive
+> only as legacy aliases. Any "orb" still printed below is stale
+> wording under this note.
 
-### A Jarvis that runs on *your* machine — Ollama models, voice control, a second brain, and a worker swarm that never acts without your approval.
+## The laws this architecture serves
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Stack](https://img.shields.io/badge/Stack-TypeScript%20%7C%20Python%20%7C%20Docker-orange)](https://github.com/EdgeAgent/jarvis-edge)
-[![AI Cost](https://img.shields.io/badge/AI%20API%20cost-%240%20%2F%20month-3ddc97)](#)
-[![Local First](https://img.shields.io/badge/Privacy-100%25%20local-39d5e8)](#)
+1. **The 98/2 job split.** *"It's just gotta do 98% of my task."*
+   Jarvis executes ~98% of task work end to end — research, building,
+   drafting, checking, running his systems, scheduling anything he
+   says. Kevin's 2% is **directing and approving at the gate**. The
+   Brain therefore doesn't just answer questions: it plans tasks and
+   carries them to the gate (`TaskPlan`), where Kevin's tap is the
+   only step left.
+2. **The Takeover Principle (design law).** *"You're supposed to take
+   over my fucking shit."* Jarvis runs Kevin's operations end to end.
+   Kevin is never handed homework steps the system can do itself; his
+   only touches are the ones physically his (entering a card or
+   password into a secure form, his tap at the gate). **Any flow that
+   ends with "then the user does X manually" where X isn't a
+   hands-only step is a spec violation.**
+3. **The gate is where the 2% lives.** Listening, speaking, recalling
+   and drafting are free. Anything that changes state outside the
+   conversation — sending, posting, buying, running commands, booking
+   on his behalf, recurring jobs — is proposed to the approval gate
+   and executes only on Kevin's approval, exactly once, never if
+   rejected (`jarvis/gate.py`, mirroring the Agent Company OS gate).
+4. **Grounded or silent.** Answers come from memory or are admitted
+   as unknown. Jarvis never invents a fact, a transcript, or a result.
+   Backends that can't run report exactly why.
+5. **Repeat-back before consequences.** Before anything consequential,
+   Jarvis repeats what it heard and what it's about to do, and waits
+   for Kevin's spoken yes.
 
-</div>
+## Architecture
 
----
-
-## 🌌 Why Jarvis-Edge exists
-
-Most "AI assistants" rent you your own intelligence — a monthly toll on every
-thought. Jarvis-Edge takes the other road: **free local models via Ollama, a
-voice interface in the browser, your documents as a second brain, and one
-hard rule — nothing is ever sent, posted, traded, or booked without a human
-approving it first.**
-
-The result is an executive command center you can run tonight, on hardware
-you already own, for **$0/month in AI API costs**.
-
-## 🖥️ The Console
-
-<img src="docs/assets/console-desktop-live.png" alt="Jarvis-Edge console — reactor core, worker swarm, approval queue" width="100%" />
-
-| | |
-| :--- | :--- |
-| **Reactor Core visual** | A living canvas reactor that breathes with Jarvis — standby, listening, thinking, and speaking each carry their own state and colour. |
-| **Local model rail** | Every model Ollama reports, listed with sizes. Tap to switch brains mid-conversation. Online/offline state is shown honestly, with the exact fix when Ollama is down. |
-| **Voice control** | Push-to-talk plus an optional **"Jarvis" wake word**, and spoken replies in your choice of system voice (Chrome / Edge speech stack). |
-| **Second brain** | Drop in `.md`, `.txt`, `.json`, `.csv`, `.log` files — chunked, indexed, and retrieved into answers on demand. Files never leave the device. |
-| **Worker swarm** | Reactor Core router, Voice, Second Brain, Executive (email), Trading, and Meetings — each card reports its *real* state, including "not wired yet" where that's the truth. |
-| **Approval queue** | Email drafts, reminders, and worker output wait here. Approve or dismiss — **the queue is the gate**, and approved items still stay local until you act on them. |
-| **Command router** | `help` · `status` · `switch to <model>` · `draft email to … about …` · `note …` · `remind me …` — everything else streams from the active local model. |
-
-<img src="docs/assets/console-mobile.png" alt="Jarvis-Edge console on mobile" width="300" />
-
-## 🚀 Quick start
-
-```bash
-# 1 — install Ollama (ollama.com), pull a model, allow browser access
-ollama pull llama3.1:8b
-OLLAMA_ORIGINS=* ollama serve
-
-# 2 — run the console
-cd console
-npm install
-npm run dev        # http://127.0.0.1:5173
+```
+            ┌───────────────────── presence ─────────────────────┐
+            │  reactor orb (audio-reactive)   pop-up panels/browser │
+            └───────▲───────────────────────────────▲──────────────┘
+              mic level                        TTS level / intents
+   Kevin ──► EARS ──► WAKE/VAD/TURN ──► VOICE LOOP ──► MOUTH ──► Kevin
+   (voice)   STT        front-end       state machine    TTS
+                                            │
+                                            ▼
+                                          BRAIN ──► capability router
+                                          │  │        (research, build,
+                                          │  │         outreach, systems…)
+                                          │  ├─► Memory in a Box (pack/recall)
+                                          │  ├─► Scheduler (speech → booked)
+                                          │  └─► TaskPlans ──► GATE ──► Pip bridge
+                                          │                     (Kevin's 2%)
+                                          └─► phone client server (thin client:
+                                              phone = ears + mouth + orb,
+                                              brain stays on Kevin's machine)
 ```
 
-Full setup and operator notes: **[docs/CONSOLE.md](docs/CONSOLE.md)**.
+## The v1 stack (research brief, 2026-11-28)
 
-## 🏗️ Architecture
+Full brief: `~/workspace/your_files/jarvis-voice-modules-research-2026-11-28.md`.
+One runtime — **sherpa-onnx** — can serve the ears, VAD, phone ears and
+the mouth: a single Apache-2.0, Windows-friendly dependency for the
+whole audio front-end.
 
-```mermaid
-flowchart LR
-    U["Operator"] -->|voice / commands| C["Console<br/>Reactor UI · Router · Queue"]
-    C -->|chat · model list| O["Ollama<br/>local models — $0 APIs"]
-    C -->|retrieve| B["Second Brain<br/>local files, local index"]
-    C -->|drafts wait for approval| Q["Approval Queue<br/>nothing sends itself"]
-    C -.->|MCP tool registry| R["Reactor Core (index.ts)<br/>worker swarm routing"]
-    R -.-> W["Workers<br/>Trading · Executive · Meetings · Voice"]
-```
+| Layer | v1 pick | Status in this repo |
+|---|---|---|
+| Wake word | openWakeWord + **self-trained "Jarvis" model** | Interface + adapter; transcript wake word is the working v1 path. Training the model is a one-time <1 hr Colab job (Kevin's step — the model is his voice's gatekeeper). Porcupine avoided: AccessKey-gated. |
+| VAD | Silero VAD (ONNX, MIT) via sherpa-onnx | Adapter built (`audio_frontend.SileroVad`); drives endpointing + barge-in. |
+| Turn detection | Pipecat Smart Turn v3, standalone ONNX (BSD-2) | **Built and proven** (`audio_frontend.SmartTurnDetector`): real inference on this VM (JFK clip → 0.72 turn-complete). The model eats Whisper log-mel features, not waveform — computed in numpy by `whisper_log_mel`; the v1 adapter's raw-waveform feed was wrong and is fixed. |
+| Barge-in | Silero VAD during playback + stop/flush rule | Built in the loop (`VoiceLoop.barge_in`). |
+| **Ears** | **Parakeet TDT 0.6B v3 via sherpa-onnx** (int8, CPU) — default | Built (`ears.ParakeetEars`). ~0.10 s end-of-speech latency vs ~1.37 s for faster-whisper in independent tests. |
+| Ears (control) | faster-whisper (large-v3-turbo on the Nitro; tiny in the VM venv) | Built (`ears.FasterWhisperEars`). The bake-off still decides on Kevin's mic/vocabulary. |
+| **Mouth** | **Kokoro-82M**, voice `am_michael` — **weights pinned + SHA-256 verified** (`496dba11…` prefix; the HF account was briefly taken over in Nov 2026 — never pull "latest") | Built (`mouth.KokoroMouth`) via the kokoro package or sherpa-onnx. **Synthesis proven on this VM via sherpa + the multi-lang v1_1 model** (see below); playback is host wiring. |
+| Loop | Thin hand-rolled loop modelled on HF speech-to-speech, LLM slot = this Brain | Built (`loop.VoiceLoop`). No framework adopted: none provides wake word, memory, or the gate. |
+| Orb | Custom Three.js shader sphere, dual AnalyserNodes (mic + TTS) | State model built (`presence.py`); renderer spec'd in `docs/PRESENCE.md`. |
+| Visual stack | Anime.js (widget motion) + Three.js (orb) + shadcn/ui on Radix (widget shells) + Lottie/Rive (accents) | Selection verified 2026-11-28 in `docs/VISUAL-STACK.md` (stars + licence per repo; GSAP and Remotion flagged custom-licence). Nothing vendored yet. |
+| Phone | Thin client → this brain; Moonshine via sherpa-onnx as on-phone fallback ears | Text endpoint built (`server.py`); voice streaming is roadmap. |
 
-| Component | Role | Status |
-| :--- | :--- | :--- |
-| **Console** (`console/`) | The operator interface described above | ✅ Working — verified end-to-end (router, queue, streaming chat, voice stack detection) |
-| **Reactor Core** (`index.ts`) | MCP server that aggregates worker tools behind one interface, with a command whitelist and strict-mode approval flag | ⚠️ Skeleton — registry and gating in place, workers attach over time |
-| **Browser Observer** (`server.py`) | FastAPI worker intended to audit browser sandboxes | 🧪 Stub — returns simulated audit values; not yet wired to the console |
+**Avoided, on the record:** TEN Framework (licence bans end-user-device
+hosting — literally Jarvis's shape), Porcupine (AccessKey), Chatterbox
+(retired Aug 2026), F5-TTS / XTTS (non-commercial weights), Parakeet
+via NeMo on Windows (right model, wrong runtime), LiveKit's best turn
+detector (cloud inference).
 
-## 📍 Roadmap
+## Capability inventory (named, routed — `jarvis/capabilities.py`)
 
-- Wire the Reactor Core's MCP registry into the console (workers become live services, not panels)
-- Google Calendar for the Meetings worker (briefings + scheduling drafts to the queue)
-- Local Whisper/Vosk voice option for a fully offline speech stack
-- Real browser-observer implementation behind `server.py`
-- One-command Docker stack (`docker-compose.yml`) for console + core
+- **memory-recall / memory-store** — answer from Memory in a Box; store
+  what Kevin says, with its source. *(local, built)*
+- **schedule** — book events, reminders, recurring jobs straight from
+  speech: parsed → confirmed back by voice → booked. Recurring and
+  outward-facing items go through the gate. *(local, built)*
+- **web-search** — live web search on anything. *(Pip bridge)*
+- **news-search** — live news and world-politics search. *(Pip bridge)*
+- **public-records** — property/assessor records, corporate filings,
+  court and registry records. *(Pip bridge)*
+- **web-scrape** — scrape pages/sites into structured data. *(Pip bridge)*
+- **build** — software, documents, pages, media, carried to the gate.
+  *(Pip bridge, gated)*
+- **run-systems** — run Kevin's systems and standing programmes, report
+  real status. *(Pip bridge, gated)*
+- **outreach** — draft free, send gated. *(Pip bridge, gated)*
+- **commerce** — buying/selling/payments. Always gated, always
+  confirmed back first. *(Pip bridge, gated)*
 
-## 🔒 The standing rules
+"Pip bridge" = Jarvis plans the work order; Pip's own stack executes
+it on the host — same tools, same data, same memory. That's what
+parity means mechanically.
 
-1. **Local first.** Models and memory run on the operator's machine.
-2. **Approval is immutable.** No send, post, trade, or booking happens without a human yes — in the queue, every time.
-3. **Honest states.** A worker that isn't connected says so, on its own card, in plain language.
+## What actually runs today (this VM, verified 2026-11-28)
 
-## 📄 License
+- **Test suite: 184 tests ran, 183 passed, 1 skipped (Kokoro unavailable: Neither Kokoro runtime is available: No module named 'sherpa_onnx'. Kevin's Kokoro chain runs on his own stack; wire it on the target machine or use the system fallback.) — run 2026-12-01 in ~/workspace/jarvis with `python3 scripts/test_count.py`** — the canonical line,
+  GENERATED by `python3 scripts/test_count.py` (which runs
+  `python3 -m unittest discover -s tests` and prints the line —
+  never hand-type the count). The suite covers:
+  gate discipline, loop state machine + barge-in, brain grounding
+  (including packing from the **real** Memory in a Box), repeat-back →
+  gate flow, scheduling parse/book/gate rules, core state-display mapping,
+  ears/mouth/front-end interface contracts, the phone server end
+  to end, the voice binding (fast path, host-gate routing, R1/R2
+  regressions), and the packaging layer (path resolution, model manifest,
+  download/hash/extract, device reporting, launcher).
+- **The brain, gate, scheduler, loop, presence model and phone server
+  are real, working code** — headless today via the CLI and the HTTP
+  endpoint (the mouth falls back to text-only `NullMouth` here; see
+  below).
+- **Ears bake-off harness**: `jarvis ears-test <wav>` runs one file
+  through every backend and reports text, wall time and RTF, with
+  unavailable backends reported honestly.
+- **First bake-off result (this VM, 2026-11-28, JFK sample, 11 s)** —
+  both backends really ran here:
+  - **Parakeet TDT 0.6B v3** (sherpa-onnx, int8, CPU): word-perfect
+    *with punctuation* — "And so, my fellow Americans, ask not what
+    your country can do for you. Ask what you can do for your
+    country." — 6.1 s decode (RTF 0.56) on this throttled shared VM.
+  - **faster-whisper (tiny)**: same words, no punctuation, 3.4 s
+    (RTF 0.31). Tiny is a much smaller model — the Nitro bake-off
+    uses large-v3-turbo before any verdict.
+  - Also found live: faster-whisper's PyAV decode path breaks against
+    current PyAV (the known clash) — Jarvis decodes wav itself and
+    hands the model an array, so the clash can't bite.
+- **Silero VAD really runs here** (sherpa-onnx): 4 speech segments
+  detected on the JFK clip, matching its speech/pause pattern.
+- **Kokoro synthesis really runs here** (sherpa-onnx route, multi-lang
+  v1_1 model, downloaded by the first-run setup code): a test sentence
+  synthesised to a real 3.8 s wav on this VM. Two honest caveats: the
+  default `sherpa_sid=0` is not yet confirmed as `am_michael` (the
+  v1.1 sid map gets confirmed by ear on the Nitro), and the sherpa
+  lexicon tokenizer *skips* out-of-vocabulary words ("Kevin" and
+  "Jarvis" were dropped from the test sentence) — a custom lexicon
+  list is the queued fix. Also found: the older kokoro-en-v0_19
+  archive's espeak path errors with "No lexicon available" on current
+  sherpa-onnx builds, which is why v1_1 is the default.
+- **Smart Turn v3 really runs here**: the model was fetched by
+  `jarvis setup` and scores the JFK clip at 0.72 turn-complete.
+- **Not yet proven here**: openWakeWord (needs the self-trained
+  model) and live audio playback (no speakers on this VM — synthesis
+  is proven, the sound card is the Nitro's job).
 
-Apache 2.0 — see [LICENSE](https://opensource.org/licenses/Apache-2.0).
+## What needs Kevin's hardware / hands
 
-<div align="center">
+- **His mic and the Nitro.** All published latency/WER numbers are
+  other people's voices on other machines. The bake-off (below) runs
+  on Kevin's real mic; the Nitro's GPU is still unconfirmed, so CPU
+  numbers are the planning basis.
+- **Audio devices.** This VM has no microphone and no speakers —
+  live listen/speak wire up on the Nitro. Kokoro synthesis is proven
+  here (it writes real speech to a wav); playback is host wiring.
+  First-run setup probes Windows mic/speaker counts via winmm and
+  reports them plainly.
+- **The self-trained wake-word model** (openWakeWord Colab, <1 hr,
+  synthetic speech). Until it exists, the loop wakes on the wake word
+  in the transcript — workable, not always-on.
+- **Model downloads** land in `models/` via `jarvis setup`
+  (Parakeet int8, Silero VAD, Kokoro v1_1, Smart Turn). Large files
+  are git-ignored.
 
-<img src="docs/assets/icon.png" alt="Jarvis-Edge reactor icon" width="72" />
+## The ears bake-off
 
-**Built by Edge Agency — London, Ontario.**
+    .venv/bin/python -m jarvis ears-test models/jfk.wav
 
-</div>
+…then on the Nitro, with Kevin's mic: ~40 fixed utterances (plain
+commands, dictation, and **his vocabulary** — SquaresUp, AgencyLead,
+Robot Orchestra, buyer names, addresses, dollar figures), in quiet and
+in room noise. Measure end-of-speech→final-text latency, WER,
+numbers/dates fidelity, short-command reliability ("yes", "stop"),
+CPU cost. **Decision rule from the brief: Parakeet keeps the default
+unless it loses on Kevin-vocabulary WER or short commands — speed only
+matters if the words are right.**
 
-## Console v2 — the workbench & the Dev Team
+## Quickstart
 
-The console is now a full workbench: **Command** (chat + reactor), **Feed**
-(everything Jarvis does, in order), **Ideas** (bank them, promote to goals),
-**Goals** (steps + progress), **Artifacts** (finished work, downloadable),
-and the **Dev Team** — a 12-agent agency bench (Lead, Research, Frontend,
-Backend, Senior Dev, UI, UX, Content, SEO, Outbound, Code Reviewer, and a
-Reality Checker) that runs missions in **parallel sandboxes** and files the
-report to Artifacts and the approval queue. Personas adapted from the MIT
-[Agency Agents](https://github.com/msitarzewski/agency-agents) library.
-Proof: docs/assets/steps/step-09 (second brain answering from a loaded
-document) and step-10 (a full mission, all seven sandboxes DONE).
+    python3 -m venv .venv && .venv/bin/pip install faster-whisper sherpa-onnx
+    python3 -m unittest discover -s tests        # 184 tests, stdlib only
+    python3 -m jarvis setup                       # first-run: models + checks
+    python3 -m jarvis demo                        # full loop, fake ears/mouth
+    python3 -m jarvis say "remind me tomorrow at 9 am to call Nolan"
+    python3 -m jarvis serve                       # phone client on :8765
+    python3 -m jarvis gate list                   # what's waiting on Kevin
 
-It also ships as a **desktop app** (see desktop/): Electron shell, one-click
-installers via GitHub Actions, and a **Windows tray icon** — close the
-window and Jarvis stays on duty by the Wi-Fi/volume icons.
+## Build your Jarvis.exe (Windows desktop download)
 
+Kevin's call (2026-11-28): Jarvis ships as a **local desktop
+download** — a `Jarvis.exe` that runs entirely on his machine: mic,
+speakers, local models, $0 running cost, offline after setup. It's
+also the sellable product form (the Phone Hands portable-zip model).
 
-## ⚡ Console v2.2 — approval that executes · sandbox preview · motion
+**Decisions, and why:**
 
-**Approve & Execute.** The approval gate is a trigger, not a vault. Every queue item shows the route it will take *before* you tap; hit **Approve & Execute** and it fires:
+- **PyInstaller, onedir (portable folder), not onefile.** The build
+  produces a `Jarvis` folder — `Jarvis.exe` + `_internal\` (Python
+  runtime and the sherpa-onnx / ctranslate2 / onnxruntime native
+  libraries). Onefile would unpack to a temp dir on every launch and
+  fight the models layout below.
+- **Models are NOT bundled in the exe.** They're ~1 GB (Parakeet
+  alone is a 487 MB download); baking them in makes every rebuild a
+  1 GB+ artifact and they never change. Instead, **first launch runs
+  setup** (`jarvis/launcher.py` → `jarvis/setup_models.py`): it
+  downloads Parakeet, Silero VAD (SHA-256 pinned), Kokoro v1_1 and
+  Smart Turn v3 from the canonical sherpa-onnx / HF releases into
+  `models\` **beside the exe**, verifies them, and reports anything
+  missing with exactly what Jarvis loses without it (e.g. no Kokoro →
+  Windows system voice via SAPI, ears unaffected). After that one
+  download, the **voice loop** runs fully offline — "fully offline"
+  applies to the loop only; tool capabilities (web search, phone
+  calls, satellite tiles, n8n) are network capabilities and are
+  labelled as such wherever claimed. If the build machine
+  already has the models in the repo's `models\`, the build script
+  copies them into the folder so it works offline out of the box.
+- **Paths follow the exe, not the shortcut.** `jarvis/app_paths.py`:
+  frozen → home is the exe's folder, so `models\` and `state\` sit
+  beside `Jarvis.exe`, outside `_internal\` — user-writable, survives
+  exe rebuilds, zips as-is. (`$JARVIS_APP_HOME` overrides; the bare
+  `$JARVIS_HOME` is deliberately ignored — other software owns that
+  name, a collision found by a real failing run on the build VM.)
+- **Console window, no UPX, no torch.** v1's surface is the console
+  (setup report, gate, server log — hiding it would hide the point);
+  UPX trips antivirus false positives; the mouth runs Kokoro through
+  sherpa-onnx, so the torch-based `kokoro` pip package is excluded
+  from the bundle (~2 GB of dead weight).
+- **Double-click behaviour:** no arguments → first-run setup, audio
+  device check (winmm mic/speaker counts), then the brain +
+  phone-client server stay up in the window. With arguments, the exe
+  is the full CLI (`Jarvis.exe ears-test …`).
 
-- **Execution endpoint set** (your n8n / Make / GoHighLevel / Hermes webhook): the item POSTs there as JSON (`queue.approved` — kind, title, body, timestamp) and **your stack does the sending** with your credentials. Jarvis never holds a mail password or API key.
-- **No endpoint:** email drafts open composed in your own mail app, reminders fire a system notification, everything else saves to disk as a file.
-- Outcomes are reported honestly — `✓ EXECUTED` with the delivery detail, or `✗ FAILED` with the reason and a re-run button. Nothing claims a send that didn't happen.
+**Build it (on the Nitro — PyInstaller does not cross-compile, so a
+real Windows binary cannot be produced on this Linux VM):**
 
-![An approved email draft, executed to a local endpoint](docs/assets/steps/step-16-execution.png)
+1. Clone/copy this repo to the Windows machine.
+2. Install Python 3.11+ from python.org (tick "Add python.exe to
+   PATH").
+3. Run the one command:
 
-**Sandbox Preview.** A dedicated view renders apps and HTML artifacts in a genuinely isolated frame (`sandbox="allow-scripts"`, opaque origin): previewed code runs its own scripts and cannot touch the console, your files, or your data. Paste HTML, open a file, load the sample app, or send any HTML artifact from Artifacts with one click.
+       build-windows.bat
 
-![The Sandbox Preview running a sample app](docs/assets/steps/step-17-preview.png)
+   It creates `.venv`, installs dependencies + PyInstaller, **runs
+   the test suite (a red suite stops the build)**, builds via
+   `packaging\jarvis.spec`, copies in any pre-downloaded models, and
+   zips the result to `dist\Jarvis-portable.zip`.
+4. Unzip anywhere, double-click `Jarvis.exe`. First launch downloads
+   the models (one time, ~1 GB) unless step 3 already copied them.
 
-**Motion.** A tasteful anime.js layer (MIT) — views settle in, feed entries slide, executed items pulse. It respects `prefers-reduced-motion`, lazy-loads, and the console works identically if it never loads.
+**Portable folder layout:**
+
+    Jarvis\
+      Jarvis.exe        the app (double-click)
+      _internal\        Python runtime + native libs (PyInstaller)
+      models\           downloaded on first run (or copied at build)
+      state\            memory + schedule — Kevin's data, stays local
+      README.md
+
+**Verified here vs the first Nitro run.** Verified on this VM: the
+spec parses and encodes the decisions above (unit-tested); the build
+script's logic and test-gate ordering (unit-tested); first-run setup
+end to end against the real upstreams — every manifest URL answered
+HTTP 200, Smart Turn was fetched by the production code path, and the
+full model set (Parakeet, VAD, Kokoro, Smart Turn) sits working in
+this repo's `models\` right now, with synthesis and turn-detection
+inference both proven on real audio. The first Nitro run must prove:
+the PyInstaller build itself, the exe starting on a double-click,
+winmm mic/speaker counts on real hardware, live mic → ears → brain →
+Kokoro → speakers, and the `am_michael` sid by ear.
+
+## v1 scope vs roadmap
+
+**v1 (this repo):** loop state machine + barge-in; Parakeet +
+faster-whisper ears behind one interface with the bake-off harness;
+Kokoro mouth behind the same style of interface (+ system/null
+fallbacks); Silero VAD + Smart Turn adapters; brain with Memory in a
+Box packing, repeat-back, capability routing, task plans to the gate;
+speech scheduling (local book; gate for recurring/outward); gate with
+exactly-once execution; phone-client text endpoint; orb state model +
+panel vocabulary.
+
+**Roadmap:** the orb renderer + panel window manager on the Nitro
+(Three.js, dual AnalyserNodes); always-on openWakeWord with the
+self-trained model + Kevin-voice verifier; live streaming audio
+(mic → loop → speakers) and phone voice streaming (WebSocket/WebRTC,
+HF speech-to-speech as the reference); Moonshine on-phone fallback
+ears; Smart Turn wired into live endpointing; calendar sync of the
+ScheduleBook to Kevin's real calendar; streaming Parakeet partials if
+the orb/early-prefetch ever needs them (sherpa streaming transducers,
+same dependency).

@@ -1,0 +1,4 @@
+# build intermediates — the stitched mp4 is the deliverable
+renders/turntable_frames/
+*.blend1
+__pycache__/
