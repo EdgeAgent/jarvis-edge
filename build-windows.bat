@@ -37,6 +37,12 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 for /f "tokens=2" %%v in ('%PY% --version 2^>^&1') do set "PYVER=%%v"
+%PY% -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Python %PYVER% is too old - Jarvis needs Python 3.11+.
+    echo        Install a current Python from python.org, then re-run.
+    exit /b 1
+)
 echo [ok] Python %PYVER%
 
 REM --- 2. venv + deps --------------------------------------------------
@@ -69,7 +75,20 @@ if not exist "dist\Jarvis\Jarvis.exe" (
     echo [FAIL] Build finished but dist\Jarvis\Jarvis.exe is missing.
     exit /b 1
 )
-echo [ok] dist\Jarvis\Jarvis.exe built
+if not exist "dist\Jarvis\_internal\presence-web\index.html" (
+    echo [FAIL] Build finished but the command-center UI
+    echo        ^(presence-web\index.html^) is not in the bundle -
+    echo        the exe would boot to a missing UI. Not shipping that.
+    exit /b 1
+)
+if not exist "dist\Jarvis\_internal\presence-web\vendor\anime.min.js" (
+    echo [FAIL] Build finished but the UI's vendored anime.js
+    echo        ^(presence-web\vendor\anime.min.js^) is not in the
+    echo        bundle - the exe's UI would lose its spring motion.
+    echo        Not shipping that.
+    exit /b 1
+)
+echo [ok] dist\Jarvis\Jarvis.exe built (command-center UI bundled)
 
 REM --- 5. Portable folder extras ---------------------------------------
 if not exist "dist\Jarvis\models" mkdir "dist\Jarvis\models"
@@ -95,7 +114,8 @@ if %ERRORLEVEL%==0 (
 echo.
 echo ============================================================
 echo  DONE: dist\Jarvis\Jarvis.exe
-echo  Double-click it: first-run setup, then the brain + phone
-echo  server stay up in that window. Zip is dist\Jarvis-portable.zip
+echo  Double-click it: first-run setup, then the brain + server
+echo  stay up in that window and the command center opens in
+echo  your browser. Zip is dist\Jarvis-portable.zip
 echo ============================================================
 endlocal

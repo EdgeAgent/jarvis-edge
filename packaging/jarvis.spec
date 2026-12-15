@@ -50,6 +50,21 @@ for _pkg in ("sherpa_onnx", "ctranslate2", "faster_whisper", "onnxruntime"):
 datas += [(os.path.join(ROOT, "jarvis", "data", "lexicon-names.txt"),
            os.path.join("jarvis", "data"))]
 
+# The command-center UI. The launcher starts the local server and
+# opens the browser at it; the server serves presence-web/index.html
+# from sys._MEIPASS when frozen (jarvis/server.py presence_web_dir).
+# Without this entry the exe would boot to a 404 UI.
+datas += [(os.path.join(ROOT, "presence-web", "index.html"),
+           "presence-web")]
+
+# The UI's vendored anime.js (v3.2.2, MIT — presence-web/vendor/).
+# index.html loads it as vendor/anime.min.js and the server answers
+# that one exact path; without this entry the frozen exe's UI would
+# silently lose its spring motion (it degrades, but degraded is not
+# the product). The LICENSE file rides along in the same folder.
+datas += [(os.path.join(ROOT, "presence-web", "vendor"),
+           os.path.join("presence-web", "vendor"))]
+
 a = Analysis(
     [os.path.join(SPECPATH, "entry_jarvis.py")],
     pathex=[ROOT],

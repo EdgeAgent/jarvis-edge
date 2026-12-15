@@ -1,535 +1,1098 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<!doctype html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Presence — live surface</title>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Jarvis — Command Center</title>
 <!--
-  PRESENCE WEB — the live web presence surface for Kevin's assistant.
-  Spec: ../docs/PRESENCE.md + ../docs/VISUAL-STACK.md.
-  The animation parameters below are a direct port of jarvis/presence.py
-  (Presence.frame()): same modes, same glow/pulse math, so the web
-  presence behaves exactly like the tested Python state model.
+  JARVIS COMMAND CENTER — the desktop app's UI, served by the local
+  Jarvis server (jarvis/server.py) at GET /.
 
-  KEVIN'S CORRECTIONS (2026-11-28 ~19:53–19:59 EST) — this page follows
-  them exactly:
-  1. HEAD-ONLY DEFAULT: "A fucking head. Just a head and then if you
-     wanted to call up on the widget it will pop up." The resting view
-     is Roboto's BARE HEAD ONLY — no dock, no panels, no widgets, no
-     chrome. Widgets/panels pop up ONLY when called up (tap the head),
-     float over the head view, and dismissing them returns to just
-     the head. Drive controls live in the summon layer.
-  2. FACE = THE STATIC SITE LOOK: Kevin didn't like the animated
-     eyes/mouth rig. The face is Roboto as he appears on the Robot
-     Orchestra site (getrobotorchestra.com): calm, static-style eyes,
-     a simpler mouth. No viseme mouth-shaping, no expressive eye
-     animation. The head still floats with a subtle idle breath, and
-     the gate state still turns him gold. The expressive talking-head
-     stack (met4citizen) stays documented in ../docs/HEAD-STACK.md as
-     the upgrade path — it is not the face here.
-  3. HINT BUBBLE: one small speech bubble beside the head on first
-     load, in Roboto's voice, telling the user how to activate him.
-     It fades after the first summon. Resting view = head + bubble.
+  Fully local: this file makes NO external requests (no CDNs, no
+  fonts, no analytics). The one library it loads — anime.js v3.2.2
+  (MIT, Julian Garnier) — is vendored beside it at vendor/anime.min.js
+  and served by this same local server; it drives the tab/panel
+  springs. Every panel reads this machine's own Jarvis
+  API — GET /panel/<name> — and renders the real local state it
+  returns, or the honest empty state when there is none. Commands go
+  to POST /say and the reply shown is the brain's actual reply.
+  There is no simulated content in this page: no canned answers, no
+  demo events, no invented numbers. (De-slopped 2026-12-14, Kevin's
+  call: the downloadable desktop product ships real or empty, never
+  fake.)
+
+  The floating-reactor + radial expanding tabs design carries over
+  from the jarvis-demo preview; the preview shows the same honest
+  empty states, since a static page has no local server behind it.
 -->
 <style>
   :root{
-    --bg:#07090f; --panel:#101623; --panel2:#0b101c; --line:#22304a;
-    --text:#e8eefc; --muted:#8fa3c8; --accent:#39c2ff; --gold:#f5b942;
-    --red:#ff5a5a; --green:#3ddc97;
+    --void:#020409;
+    --panel:rgba(8,20,36,.88);
+    --panel-edge:rgba(64,190,255,.22);
+    --cyan:#3fd2ff;
+    --cyan-hi:#8fe8ff;
+    --cyan-dim:#1a7fa8;
+    --gold:#ffc95e;
+    --gold-dim:rgba(255,201,94,.45);
+    --green:#4ade80;
+    --red:#ff5d6c;
+    --text:#dff3ff;
+    --muted:#7fa6bd;
+    --mono:"SF Mono",ui-monospace,"Cascadia Code",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+    --R:min(198px,41vw);
   }
   *{box-sizing:border-box}
-  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
-    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-    height:100%;overflow:hidden}
-  body{background:radial-gradient(1200px 700px at 50% -10%,#101a30 0%,var(--bg) 60%)}
-  /* stage — the whole viewport is the presence surface */
-  #stage{position:relative;height:100vh;height:100dvh;display:flex;
-    align-items:center;justify-content:center}
-  #headWrap{position:relative}
-  #centre{width:min(52vh,360px);height:min(52vh,360px);position:relative;cursor:pointer}
-  #centre canvas{width:100%!important;height:100%!important;display:block}
-  /* hint bubble — first load only, fades after the first summon */
-  #hintBubble{position:absolute;left:calc(100% - 8px);top:6%;width:210px;max-width:56vw;
-    background:#f4f8ff;color:#12233d;border-radius:16px;padding:11px 13px;
-    font-size:13.5px;line-height:1.45;box-shadow:0 12px 32px rgba(0,0,0,.5);
-    transition:opacity .6s ease;z-index:15}
-  #hintBubble::before{content:"";position:absolute;left:-8px;top:26px;
-    border:9px solid transparent;border-right-color:#f4f8ff;border-left:0}
-  #hintBubble b{color:#0b5fa5}
-  #hintBubble.gone{opacity:0;pointer-events:none}
-  @media (max-width:640px){ #hintBubble{left:auto;right:-6px;top:-64px;width:190px}
-    #hintBubble::before{left:auto;right:34px;top:auto;bottom:-8px;
-      border:9px solid transparent;border-top-color:#f4f8ff;border-bottom:0} }
-  /* summon layer — everything that is NOT the resting view lives here */
-  #summon{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;
-    width:min(780px,96vw);background:rgba(13,19,34,.96);border:1px solid var(--line);
-    border-radius:18px;padding:12px 14px 14px;z-index:40;
-    box-shadow:0 24px 60px rgba(0,0,0,.6);max-height:62vh;overflow-y:auto}
-  #summon.hidden{display:none}
-  #summon .top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-  #summon .top .nm{font-size:16px;font-weight:650}
-  #summon .top .live{color:var(--green);font-size:11.5px;font-weight:600;letter-spacing:.08em}
-  #putAway{margin-left:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);
-    border-radius:10px;padding:6px 12px;font-size:13px;cursor:pointer}
-  #putAway:hover{border-color:var(--accent)}
-  #stateLabel{margin-top:6px;font-size:13.5px;color:var(--muted)}
-  #stateLabel b{color:var(--text);text-transform:capitalize}
-  #frameReadout{font-size:11.5px;color:#5f7194;font-variant-numeric:tabular-nums;min-height:16px}
-  .intro{margin-top:4px;font-size:13px}
-  .intro .say{font-size:12px;color:var(--muted)}
-  /* first-run strip (summon layer only) */
-  .firstrun{display:flex;gap:8px;align-items:center;padding:8px 0 0;flex-wrap:wrap}
-  .firstrun .step{background:var(--panel);border:1px solid var(--line);border-radius:999px;
-    padding:4px 11px;font-size:12px;color:var(--muted)}
-  .firstrun .step b{color:var(--text);font-weight:600}
-  .firstrun .step.done{border-color:#1f4d3a;color:#b9f4dd}
-  .firstrun .arrow{color:var(--muted)}
-  /* state drive */
-  .drive{display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap;margin-top:10px}
-  .drive button,.genbar button{background:var(--panel);color:var(--text);border:1px solid var(--line);
-    border-radius:10px;padding:8px 13px;font-size:13px;cursor:pointer}
-  .drive button:hover,.genbar button:hover{border-color:var(--accent)}
-  .drive button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
-  .drive button.gate.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
-  /* orb dock */
-  #dock{display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap;margin:12px auto 0}
-  #dock button{background:linear-gradient(180deg,#131c30,#0d1424);color:var(--text);
-    border:1px solid var(--line);border-radius:14px;padding:10px 16px;font-size:14px;cursor:pointer;min-width:104px}
-  #dock button:hover{border-color:var(--accent)}
-  #dock button .k{display:block;font-size:10.5px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
-  /* generate bar */
-  .genbar{display:flex;gap:8px;justify-content:flex-start;flex-wrap:wrap;margin-top:12px}
-  .genbar .lbl{font-size:13px;color:var(--muted);align-self:center}
-  .honest{margin-top:10px;color:#5f7194;font-size:12px}
-  /* floating widgets */
-  .widget{position:absolute;width:320px;max-width:92vw;background:var(--panel);
-    border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.55);
-    overflow:hidden;z-index:20}
-  .widget .bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--panel2);
-    cursor:grab;user-select:none;touch-action:none}
-  .widget .bar:active{cursor:grabbing}
-  .widget .bar .t{font-weight:600;font-size:13.5px}
-  .widget .bar .tag{font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 7px}
-  .widget .bar .x{margin-left:auto;background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;line-height:1}
-  .widget .body{padding:12px 14px;font-size:13.5px;line-height:1.5}
-  .widget .body h4{margin:0 0 6px;font-size:13px}
-  .widget ul{margin:4px 0 8px;padding-left:17px}
-  .widget li{margin:3px 0}
-  .muted{color:var(--muted)} .small{font-size:12px}
-  .goal{border-top:1px solid var(--line);padding:8px 0}
-  .goal:first-child{border-top:none;padding-top:0}
-  .goal .gt{font-weight:600}
-  .big{font-size:30px;font-weight:700}
-  .row{display:flex;justify-content:space-between;gap:10px}
-  /* daily report slideshow */
-  .slide{display:none}.slide.on{display:block}
-  .slidenav{display:flex;gap:8px;align-items:center;margin-top:8px}
-  .slidenav button{background:var(--panel2);border:1px solid var(--line);color:var(--text);
-    border-radius:8px;padding:4px 10px;cursor:pointer;font-size:12.5px}
-  @media (max-width:560px){ .widget{width:300px} #dock button{min-width:30vw} }
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--void);
+    color:var(--text);
+    font-family:var(--sans);
+    min-height:100vh;
+    overflow-x:hidden;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  button{font-family:inherit}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+  /* ---------- floating cluster ---------- */
+  .void-wrap{
+    min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:26px 14px 30px;position:relative;
+  }
+  .cluster{
+    display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;
+    animation:hover-float 7s ease-in-out infinite;
+  }
+  @keyframes hover-float{
+    0%,100%{transform:translateY(0)}
+    50%{transform:translateY(-9px)}
+  }
+
+  /* ---------- reactor + radial tabs ---------- */
+  .reactor{
+    position:relative;width:min(440px,94vw);aspect-ratio:1;flex:none;
+  }
+  .reactor::before{ /* breathing halo behind the core */
+    content:"";position:absolute;inset:6%;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,rgba(63,210,255,.20) 0%,rgba(63,210,255,.06) 45%,transparent 70%);
+    animation:breathe 4.6s ease-in-out infinite;
+  }
+  @keyframes breathe{0%,100%{opacity:.75;transform:scale(1)}50%{opacity:1;transform:scale(1.045)}}
+  canvas#coreCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .core-state{
+    position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center;
+  }
+  .core-state .state-word{font-family:var(--mono);font-size:15px;letter-spacing:.34em;padding-left:.34em;color:var(--cyan-hi);text-transform:uppercase;text-shadow:0 0 18px rgba(63,210,255,.85)}
+  .core-state .state-sub{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--muted);margin-top:6px;text-transform:uppercase;padding:0 60px}
+
+  .tab{
+    position:absolute;left:50%;top:50%;z-index:3;
+    min-width:64px;min-height:44px;padding:9px 13px;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--cyan-hi);cursor:pointer;border-radius:999px;
+    border:1px solid rgba(63,210,255,.4);
+    background:rgba(3,14,26,.82);
+    box-shadow:0 0 14px rgba(63,210,255,.18), inset 0 0 12px rgba(63,210,255,.08);
+    backdrop-filter:blur(4px);
+    /* --push/--pscale are driven by anime.js springs (see the script):
+       the tab rides out to R*1.17 and scales to 1.1 when active. */
+    transform:translate(calc(-50% + var(--dx)*var(--R)*var(--push,1)),calc(-50% + var(--dy)*var(--R)*var(--push,1))) scale(var(--pscale,1));
+    transition:border-color .3s,box-shadow .3s,color .3s,background .3s;
+  }
+  .tab:hover{border-color:rgba(63,210,255,.85);box-shadow:0 0 22px rgba(63,210,255,.4), inset 0 0 12px rgba(63,210,255,.14)}
+  .tab .pip{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 7px var(--cyan);flex:none}
+  .tab.active{
+    color:#231600;border-color:var(--gold);font-weight:700;
+    background:linear-gradient(180deg,#ffd98a,var(--gold));
+    box-shadow:0 0 30px rgba(255,201,94,.55),0 0 60px rgba(255,201,94,.22);
+    /* no transform here: the anime spring owns --push/--pscale */
+  }
+  .tab.active .pip{background:#231600;box-shadow:none}
+
+  /* ---------- waveform ---------- */
+  .wave{display:flex;gap:3px;align-items:flex-end;height:26px}
+  .wave span{width:4px;border-radius:2px;background:var(--cyan);box-shadow:0 0 8px rgba(63,210,255,.7);height:6px;transition:height .09s linear}
+
+  /* ---------- reply ---------- */
+  .reply{
+    width:min(520px,94vw);border:1px solid rgba(63,210,255,.16);border-radius:12px;
+    background:rgba(4,12,22,.6);padding:12px 14px;text-align:left;
+    font-size:15px;line-height:1.55;color:var(--text);
+  }
+  .reply .who{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;color:var(--cyan);display:block;margin-bottom:5px}
+  .reply:empty{display:none}
+
+  /* ---------- command capsule ---------- */
+  .capsule{
+    display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;
+    width:min(560px,94vw);
+    border:1px solid var(--panel-edge);border-radius:999px;
+    background:rgba(6,16,30,.78);padding:8px;
+    box-shadow:0 0 34px rgba(63,210,255,.12), inset 0 0 22px rgba(63,210,255,.05);
+    backdrop-filter:blur(8px);
+  }
+  .capsule form{display:flex;gap:8px;flex:1;min-width:200px}
+  .capsule input{
+    flex:1;min-width:0;background:rgba(2,8,16,.75);border:1px solid rgba(63,210,255,.18);border-radius:999px;
+    color:var(--text);font-size:15px;padding:11px 16px;min-height:44px;font-family:var(--sans);
+  }
+  .capsule input::placeholder{color:var(--muted)}
+  .btn{
+    font-family:var(--mono);font-size:13px;letter-spacing:.05em;cursor:pointer;
+    border-radius:999px;border:1px solid var(--panel-edge);
+    background:rgba(63,210,255,.07);color:var(--text);
+    padding:11px 18px;min-height:44px;min-width:44px;
+    transition:background .15s,border-color .15s,transform .1s;
+  }
+  .btn:hover{background:rgba(63,210,255,.16);border-color:rgba(63,210,255,.5)}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--cyan);color:#03222f;border-color:var(--cyan);font-weight:700;box-shadow:0 0 22px rgba(63,210,255,.35)}
+  .btn.primary:hover{background:#6fe0ff}
+  .btn.gold{border-color:var(--gold-dim);color:var(--gold)}
+  .btn.gold:hover{background:rgba(255,201,94,.12);border-color:var(--gold)}
+  .btn.live{background:rgba(255,93,108,.15);border-color:rgba(255,93,108,.55);color:#ffd7db}
+  .btn[disabled]{opacity:.45;cursor:default}
+  .status-line{
+    margin:2px 0 0;text-align:center;font-family:var(--mono);font-size:11px;letter-spacing:.06em;
+    color:var(--muted);max-width:94vw;line-height:1.6;
+  }
+
+  /* ---------- expanding surface panel ---------- */
+  .surface{
+    width:min(700px,94vw);margin-top:22px;
+    border:1px solid var(--panel-edge);border-radius:18px;background:var(--panel);
+    backdrop-filter:blur(10px);padding:18px;
+    box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 40px rgba(63,210,255,.08);
+  }
+  .surface[hidden]{display:none}
+  .surface.opening{animation:unfold .55s cubic-bezier(.22,1.2,.36,1) both}
+  @keyframes unfold{
+    from{opacity:0;transform:translate(var(--fromX,0),-18px) scale(.86)}
+    to{opacity:1;transform:translate(0,0) scale(1)}
+  }
+  .surface.closing{animation:fold .28s ease-in both}
+  @keyframes fold{from{opacity:1;transform:scale(1)}to{opacity:0;transform:translate(var(--fromX,0),-10px) scale(.9)}}
+  .surface-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .surface-head h2{
+    margin:0;font-family:var(--mono);font-size:13px;letter-spacing:.24em;color:var(--gold);
+    text-transform:uppercase;font-weight:700;flex:1;
+  }
+  .surface-head .tag{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+  .close-btn{
+    width:44px;height:44px;border-radius:50%;flex:none;cursor:pointer;
+    border:1px solid var(--panel-edge);background:rgba(63,210,255,.06);color:var(--text);
+    font-size:17px;line-height:1;display:inline-flex;align-items:center;justify-content:center;
+  }
+  .close-btn:hover{border-color:var(--gold);color:var(--gold)}
+  .surface p.lede{margin:0 0 12px;color:var(--muted);font-size:13.5px;line-height:1.55}
+  .row-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:14px}
+  .empty{
+    border:1px dashed rgba(63,210,255,.25);border-radius:12px;padding:18px 16px;
+    color:var(--muted);font-size:14px;line-height:1.6;text-align:center;
+  }
+  .empty b{color:var(--text);display:block;font-size:15px;margin-bottom:4px}
+
+  /* feed / log */
+  .log{
+    font-family:var(--mono);font-size:11.8px;line-height:1.65;color:#a9d6ee;
+    background:rgba(2,8,16,.65);border:1px solid rgba(63,210,255,.12);border-radius:10px;
+    padding:10px 12px;max-height:300px;overflow-y:auto;
+  }
+  .log .t{color:#4d7d99}
+  .log .kind{color:var(--cyan)}
+  .log .gate-line{color:var(--gold)}
+  .log div{white-space:pre-wrap;word-break:break-word}
+
+  /* cards (ideas / artifacts) */
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+  .card{
+    border:1px solid rgba(63,210,255,.13);border-radius:12px;background:rgba(4,12,22,.5);
+    padding:13px 14px;
+  }
+  .card h3{margin:0 0 6px;font-size:14.5px;font-weight:600;color:var(--text);word-break:break-word}
+  .card p{margin:0;font-size:12.8px;line-height:1.5;color:var(--muted);word-break:break-word}
+  .chip{
+    display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+    border-radius:999px;padding:3px 9px;margin-bottom:8px;border:1px solid;
+    color:var(--cyan);border-color:rgba(63,210,255,.4);
+  }
+  .chip.gold{color:var(--gold);border-color:var(--gold-dim)}
+  .chip.mut{color:var(--muted);border-color:rgba(127,166,189,.4)}
+
+  /* goals */
+  .goal{padding:12px 0;border-bottom:1px solid rgba(63,210,255,.09)}
+  .goal:last-child{border-bottom:none}
+  .goal .g-top{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:7px}
+  .goal .g-top b{font-weight:600}
+  .goal .g-top span{font-family:var(--mono);font-size:11.5px;color:var(--cyan);white-space:nowrap}
+  .goal p{margin:6px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
+  .bar{height:8px;border-radius:99px;background:rgba(63,210,255,.12);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--cyan-dim),var(--cyan));box-shadow:0 0 10px rgba(63,210,255,.55)}
+  .bar.goldbar i{background:linear-gradient(90deg,#a8742a,var(--gold));box-shadow:0 0 10px rgba(255,201,94,.5)}
+
+  /* systems */
+  .sys{display:flex;flex-direction:column;gap:9px;margin-bottom:16px}
+  .sys-row{display:flex;align-items:center;gap:10px;font-size:13.5px;padding:9px 10px;border:1px solid rgba(63,210,255,.10);border-radius:10px;background:rgba(4,12,22,.4)}
+  .sys-row .led{width:8px;height:8px;border-radius:50%;flex:none}
+  .led.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+  .led.idle{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+  .led.off{background:#54707f}
+  .sys-row .nm{flex:1;min-width:0}
+  .sys-row .nm small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px;word-break:break-word}
+  .sys-row .st{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;white-space:nowrap}
+  .meters{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+  @media (max-width:520px){.meters{grid-template-columns:1fr}}
+  .meter label{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;margin-bottom:5px}
+  .meter label b{color:var(--cyan);font-weight:600}
+  .subhead{font-family:var(--mono);font-size:11px;letter-spacing:.22em;color:var(--cyan);text-transform:uppercase;margin:16px 0 10px}
+  .subhead:first-child{margin-top:0}
+
+  /* god's eye */
+  .globe-wrap{display:flex;flex-direction:column;align-items:center;gap:6px}
+  canvas#globeCanvas{width:min(340px,80vw);height:auto;aspect-ratio:1;display:block}
+  .globe-cap{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;text-align:center;line-height:1.7}
+  .node-list{list-style:none;margin:10px 0 0;padding:0;font-size:13px;color:var(--muted)}
+  .node-list li{padding:5px 2px;border-bottom:1px solid rgba(63,210,255,.08)}
+  .node-list li:last-child{border-bottom:none}
+  .node-list b{color:var(--text);font-weight:600}
+
+  /* wallet */
+  .wallets{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:14px}
+  .rules{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:7px}
+  .rules li{font-size:13.5px;color:var(--text);padding:9px 12px;border:1px solid rgba(255,201,94,.22);border-radius:10px;background:rgba(255,201,94,.05)}
+  .rules li b{color:var(--gold)}
+  .ledger{list-style:none;margin:0;padding:0;font-family:var(--mono);font-size:12px}
+  .ledger li{display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid rgba(63,210,255,.09);color:#a9d6ee}
+  .ledger li:last-child{border-bottom:none}
+  .ledger .amt{color:var(--gold);white-space:nowrap}
+  .ledger .why{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+
+  /* gate queue inside feed */
+  .gate-item{display:flex;gap:10px;align-items:center;padding:9px 10px;border:1px solid rgba(255,201,94,.25);border-radius:10px;background:rgba(255,201,94,.05);margin-top:8px;font-size:13.5px}
+  .gate-item .gt{flex:1;min-width:0}
+  .gate-item .gt small{display:block;color:var(--muted);font-size:11.5px}
+  .gate-item button{flex:none}
+
+  /* ---------- mobile ---------- */
+  @media (max-width:640px){
+    :root{--R:min(150px,40vw)}
+    .tab{min-width:0;padding:8px 10px;font-size:10.5px}
+  }
+  @media (max-width:430px){
+    .reactor{width:min(330px,94vw)}
+    :root{--R:128px}
+    .tab{position:absolute;padding:7px 9px;font-size:10px;letter-spacing:.04em}
+    .core-state .state-sub{padding:0 40px}
+    .capsule{border-radius:22px}
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .cluster,.reactor::before{animation:none}
+    *{transition:none !important}
+  }
 </style>
 </head>
 <body>
-<div id="stage">
-  <div id="headWrap">
-    <div id="centre" aria-label="Roboto — tap to bring up the tools" title="Tap Roboto to bring up the tools"></div>
-    <div id="hintBubble" role="note">Hey, I'm <b>Roboto</b>! Tap my head — or say <b>“hey, robot”</b> — and my tools pop up.</div>
+
+<main class="void-wrap">
+  <div class="cluster" id="cluster">
+
+    <div class="reactor" id="reactor">
+      <canvas id="coreCanvas" aria-hidden="true"></canvas>
+      <div class="core-state">
+        <div class="state-word" id="stateWord">Starting</div>
+        <div class="state-sub" id="stateSub">Contacting the local server</div>
+      </div>
+      <button type="button" class="tab" data-tab="feed"      style="--dx:0;--dy:-1"        aria-pressed="false"><span class="pip" aria-hidden="true"></span>Feed</button>
+      <button type="button" class="tab" data-tab="ideas"     style="--dx:0.782;--dy:-0.623" aria-pressed="false"><span class="pip" aria-hidden="true"></span>Ideas</button>
+      <button type="button" class="tab" data-tab="goals"     style="--dx:0.975;--dy:0.223"  aria-pressed="false"><span class="pip" aria-hidden="true"></span>Goals</button>
+      <button type="button" class="tab" data-tab="artifacts" style="--dx:0.434;--dy:0.901"  aria-pressed="false"><span class="pip" aria-hidden="true"></span>Artifacts</button>
+      <button type="button" class="tab" data-tab="godseye"   style="--dx:-0.434;--dy:0.901" aria-pressed="false"><span class="pip" aria-hidden="true"></span>God's Eye</button>
+      <button type="button" class="tab" data-tab="wallet"    style="--dx:-0.975;--dy:0.223" aria-pressed="false"><span class="pip" aria-hidden="true"></span>Wallet</button>
+      <button type="button" class="tab" data-tab="systems"   style="--dx:-0.782;--dy:-0.623" aria-pressed="false"><span class="pip" aria-hidden="true"></span>Systems</button>
+    </div>
+
+    <div class="wave" id="wave" aria-hidden="true"></div>
+
+    <div class="reply" id="reply" role="status" aria-live="polite"></div>
+
+    <div class="capsule">
+      <button class="btn primary" id="talkBtn" type="button">🎙 Talk</button>
+      <form id="askForm">
+        <input id="askInput" type="text" placeholder="Type a command for Jarvis…" autocomplete="off" aria-label="Type a command for Jarvis" />
+        <button class="btn" type="submit">Send</button>
+      </form>
+      <button class="btn" id="speakBtn" type="button" aria-pressed="true">🔊 Voice on</button>
+    </div>
+
+    <p class="status-line" id="statusLine">Contacting the local Jarvis server…</p>
   </div>
 
-  <!-- SUMMON LAYER: hidden at rest. The head alone is the resting view. -->
-  <div id="summon" class="hidden">
-    <div class="top">
-      <span class="nm" id="productName">Roboto</span>
-      <span class="live">● LIVE</span>
-      <button id="putAway" aria-label="Put the tools away">Put away ✕</button>
+  <!-- expanding surface: one shell, bodies filled from /panel/<name> -->
+  <section class="surface" id="surface" hidden aria-live="polite">
+    <div class="surface-head">
+      <h2 id="surfaceTitle">Feed</h2>
+      <span class="tag" id="surfaceTag"></span>
+      <button class="close-btn" id="surfaceClose" type="button" aria-label="Close panel">✕</button>
     </div>
-    <div class="intro">I'm <b>Roboto</b> — I run your day: your leads, your builds, your schedule.
-      <span class="say">Say: <b style="color:var(--text)">“hey, robot”</b></span></div>
-    <div id="stateLabel">State: <b id="stateName">idle</b> — <span id="stateDesc">calm, static site face, gentle float</span></div>
-    <div id="frameReadout"></div>
+    <div id="surfaceBody"></div>
+  </section>
+</main>
 
-    <div class="drive" role="group" aria-label="Drive the presence state">
-      <button data-state="idle" class="on">Idle</button>
-      <button data-state="listening">Listening</button>
-      <button data-state="thinking">Thinking</button>
-      <button data-state="working">Working</button>
-      <button data-state="speaking">Speaking</button>
-      <button data-state="confirming" class="gate">At the gate</button>
-      <button data-state="error">Error</button>
-      <button id="micBtn" title="Use your real microphone to drive Listening">🎙 Use my mic</button>
-    </div>
-
-    <nav id="dock" aria-label="Orb dock">
-      <button data-panel="goals"><span class="k">Dock</span>Goals</button>
-      <button data-panel="report"><span class="k">Dock</span>Daily Report</button>
-      <button data-panel="weather"><span class="k">Dock</span>Weather</button>
-      <button data-panel="notes"><span class="k">Dock</span>Notes</button>
-      <button data-panel="mail"><span class="k">Dock</span>Mail</button>
-      <button data-panel="activity"><span class="k">Dock</span>Activity</button>
-    </nav>
-
-    <div class="genbar">
-      <span class="lbl">No widget for it? Generate one on the fly:</span>
-      <button id="genBtc">₿ Bitcoin price chart</button>
-      <button id="genWx">🌦 London weather widget</button>
-    </div>
-
-    <div class="firstrun" aria-label="First run">
-      <span class="step done"><b>1 · Install</b> — one command / double-click the app</span><span class="arrow">→</span>
-      <span class="step done"><b>2 · First run</b> — models load, voice loop wakes</span><span class="arrow">→</span>
-      <span class="step done"><b>3 · Presence live</b> — you are looking at it</span>
-    </div>
-    <div class="honest">Web presence surface. The native Windows free-floating windows ride with the desktop (Nitro) run —
-      this page is the same presence model, live in the browser.</div>
-  </div>
-</div>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<!-- anime.js v3.2.2 (MIT, Julian Garnier) — vendored locally at
+     vendor/anime.min.js, served by the local Jarvis server. No CDN.
+     If it ever fails to load, the page degrades to instant/CSS motion
+     and stays fully functional (see hasAnime below). -->
+<script src="vendor/anime.min.js"></script>
 <script>
-/* ============ CONFIG — the ONE branding slot ============ */
-const CONFIG = { name: "Roboto" };   // DECIDED 2026-11-28 ~19:20 EST: Roboto is the face.
-                                       // Name lives in this ONE slot; centrepiece swappable below.
-document.getElementById('productName').textContent = CONFIG.name;
-document.title = CONFIG.name + " — live surface";
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var replyEl = $("reply"), stateWord = $("stateWord"), stateSub = $("stateSub"),
+      statusLine = $("statusLine");
+  var voiceOn = true, listening = false, busy = false, state = "idle";
+  var amp = 0.12, ampTarget = 0.12;
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var serverUp = false, llmInfo = null;
 
-/* ============ Presence.frame() — direct port of jarvis/presence.py ============ */
-const ORB_MODES = { idle:"breathing", listening:"reactive_input", transcribing:"working",
-  thinking:"working", speaking:"reactive_output", confirming:"attentive",
-  working:"working", error:"alert" };
-const clamp01 = x => Math.max(0, Math.min(1, x));
-const T0 = performance.now()/1000;
-function presenceFrame(state, micLevel=0, ttsLevel=0){
-  const now = performance.now()/1000, t = now - T0;
-  const mode = ORB_MODES[state] || "breathing";
-  if(mode==="breathing"){ const glow = 0.475 + 0.125*Math.sin(2*Math.PI*0.25*t);
-    return {mode, glow, pulse:0.08, pulseHz:0.25, source:"none", level:0}; }
-  if(mode==="reactive_input"){ const l = clamp01(micLevel);
-    return {mode, glow:0.45+0.45*l, pulse:l, pulseHz:2+6*l, source:"mic", level:l}; }
-  if(mode==="reactive_output"){ const l = clamp01(ttsLevel);
-    return {mode, glow:0.5+0.45*l, pulse:l, pulseHz:2+5*l, source:"tts", level:l}; }
-  if(mode==="working"){ const p = 0.4 + 0.2*Math.sin(2*Math.PI*1.2*t);
-    return {mode, glow:0.65, pulse:p, pulseHz:1.2, source:"internal", level:p}; }
-  if(mode==="attentive"){ return {mode, glow:0.8, pulse:0.15, pulseHz:0.8, source:"none", level:0}; }
-  const blink = 0.5 + 0.5*Math.sin(2*Math.PI*2*t);
-  return {mode, glow:0.4+0.5*blink, pulse:0.3, pulseHz:2, source:"none", level:0};
-}
+  /* ---------- anime.js springs (vendored v3.2.2, MIT) ----------
+     UI motion that used to be CSS beziers and a hand-rolled lerp —
+     the tab push-out, the reactor segment growth, the panel unfold —
+     runs on anime springs now: real spring physics, slight overshoot,
+     settle instead of a fixed curve. Every entry point falls back to
+     the pre-anime behaviour (instant set / CSS fold) when the
+     vendored file failed to load or the user prefers reduced motion,
+     so the page never breaks for want of a spring. */
+  var hasAnime = typeof window.anime === "function";
+  var liveAnims = {};
+  function killAnim(key){
+    if(liveAnims[key]){ liveAnims[key].pause(); delete liveAnims[key]; }
+  }
+  function springProps(key, target, props, onUpdate){
+    killAnim(key);
+    if(reduced || !hasAnime){
+      for(var p in props) target[p] = props[p];
+      if(onUpdate) onUpdate();
+      return;
+    }
+    var cfg = { targets: target, easing: "spring(1, 90, 13, 0)",
+      update: function(){ if(onUpdate) onUpdate(); },
+      complete: function(){ delete liveAnims[key]; } };
+    for(var k in props) cfg[k] = props[k];
+    liveAnims[key] = window.anime(cfg);
+  }
 
-/* ============ Centrepiece seam — swap the implementation, nothing else changes ============ */
-/* PARKED (Kevin, 2026-11-28 ~19:20 EST): the orb renderer. Kept, not
-   deleted — it is no longer the face. Roboto head is below. */
-const CentrepieceOrb = (() => {
-  if(typeof THREE === 'undefined') return { mount(){}, setFrame(){} };  // parked renderer must never take the page down
-  let renderer, scene, camera, mesh, uniforms, raf, el;
-  const GOLD = new THREE.Color(0xf5b942), CYAN = new THREE.Color(0x39c2ff), RED = new THREE.Color(0xff5a5a);
-  function mount(target){
-    el = target;
-    renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
-    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-    el.appendChild(renderer.domElement);
-    scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100); camera.position.z = 4.4;
-    uniforms = {
-      uTime:{value:0}, uGlow:{value:0.5}, uPulse:{value:0.1}, uPulseHz:{value:0.25},
-      uColor:{value:CYAN.clone()}, uLevel:{value:0}
-    };
-    const geo = new THREE.IcosahedronGeometry(1.35, 48);
-    const mat = new THREE.ShaderMaterial({
-      uniforms, transparent:true,
-      vertexShader:`
-        uniform float uTime,uPulse,uPulseHz,uLevel;
-        varying vec3 vN; varying vec3 vW;
-        void main(){
-          vec3 p = position;
-          float w = sin(normal.x*4.0 + uTime*uPulseHz*2.0) * cos(normal.y*3.0 - uTime*uPulseHz*1.4)
-                  + sin(normal.z*5.0 + uTime*uPulseHz*1.2);
-          float amp = 0.05 + uPulse*0.30 + uLevel*0.12;
-          p += normal * w * amp;
-          vN = normalize(normalMatrix * normal);
-          vec4 wp = modelMatrix * vec4(p,1.0); vW = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }`,
-      fragmentShader:`
-        uniform vec3 uColor; uniform float uGlow,uTime;
-        varying vec3 vN; varying vec3 vW;
-        void main(){
-          vec3 V = normalize(cameraPosition - vW);
-          float fres = pow(1.0 - abs(dot(V, normalize(vN))), 2.2);
-          vec3 col = uColor * (0.35 + uGlow*0.9) + uColor * fres * 1.6;
-          float core = smoothstep(0.9, 0.2, length(vN.xy - vec2(0.0,0.05)));
-          col += uColor * core * 0.35 * uGlow;
-          gl_FragColor = vec4(col, 0.92);
-        }`
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
     });
-    mesh = new THREE.Mesh(geo, mat); scene.add(mesh);
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(1.62, 32, 32),
-      new THREE.MeshBasicMaterial({color:0x1b3a5f, transparent:true, opacity:0.16, side:THREE.BackSide}));
-    scene.add(halo);
-    const size = () => { const w = el.clientWidth, h = el.clientHeight;
-      renderer.setSize(w,h); camera.aspect = w/h; camera.updateProjectionMatrix(); };
-    size(); addEventListener('resize', size);
-    const loop = () => { raf = requestAnimationFrame(loop);
-      uniforms.uTime.value = performance.now()/1000;
-      mesh.rotation.y += 0.0016; mesh.rotation.x = Math.sin(uniforms.uTime.value*0.11)*0.08;
-      renderer.render(scene, camera); };
-    loop();
   }
-  function setFrame(f, state){
-    if(!uniforms) return;
-    uniforms.uGlow.value = f.glow; uniforms.uPulse.value = f.pulse;
-    uniforms.uPulseHz.value = f.pulseHz; uniforms.uLevel.value = f.level;
-    const target = state==="confirming" ? GOLD : state==="error" ? RED : CYAN;
-    uniforms.uColor.value.lerp(target, 0.06);
+  function money(cents, currency){
+    return (currency || "USD") + " " + (cents/100).toFixed(2);
   }
-  return { mount, setFrame };
-})();
 
-/* ============ THE FACE — Roboto, the STATIC SITE look (Kevin, 2026-11-28 ~19:59 EST) ============
-   Bare floating head, NO box/frame ever. The face is the calm site
-   Roboto: static-style LED eyes, one simple smile — NO viseme mouth,
-   NO expressive eye rig (no happy/worry shapes, no blinking, no
-   glancing). What still moves: a subtle idle breath/bob on the whole
-   head, and the gate state turns him gold (glow + antenna). The
-   expressive talking-head stack stays in docs/HEAD-STACK.md as the
-   upgrade path. Same seam: mount / setFrame(frame, loopState). */
-const CentrepieceHead = (() => {
-  let root, parts = {};
-  const SVG = `
-  <svg viewBox="0 0 300 300" width="100%" height="100%" role="img" aria-label="Roboto">
-    <defs>
-      <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#dfe9f7"/><stop offset="0.55" stop-color="#9fb6d4"/>
-        <stop offset="1" stop-color="#6f89ab"/>
-      </linearGradient>
-      <radialGradient id="face" cx="0.5" cy="0.42" r="0.75">
-        <stop offset="0" stop-color="#16263f"/><stop offset="1" stop-color="#0a1424"/>
-      </radialGradient>
-    </defs>
-    <g id="headG">
-      <line x1="150" y1="34" x2="150" y2="66" stroke="#8fa9c9" stroke-width="7" stroke-linecap="round"/>
-      <circle id="antBall" cx="150" cy="26" r="11" fill="#39c2ff"/>
-      <rect x="18" y="140" width="20" height="56" rx="9" fill="#7e97b8"/>
-      <rect x="262" y="140" width="20" height="56" rx="9" fill="#7e97b8"/>
-      <rect x="34" y="62" width="232" height="196" rx="86" fill="url(#shell)"/>
-      <rect x="52" y="80" width="196" height="160" rx="70" fill="url(#face)"/>
-      <circle cx="112" cy="140" r="15" fill="#54d8ff"/>
-      <circle cx="188" cy="140" r="15" fill="#54d8ff"/>
-      <circle cx="117" cy="134" r="5" fill="#eaf9ff"/>
-      <circle cx="193" cy="134" r="5" fill="#eaf9ff"/>
-      <path d="M118 196 Q150 218 182 196" fill="none" stroke="#54d8ff"
-            stroke-width="7" stroke-linecap="round"/>
-      <circle cx="76" cy="182" r="7" fill="#ff9db1" opacity="0.35"/>
-      <circle cx="224" cy="182" r="7" fill="#ff9db1" opacity="0.35"/>
-    </g>
-  </svg>`;
-  function mount(el){
-    root = document.createElement('div');
-    root.style.cssText = "width:100%;height:100%;filter:drop-shadow(0 14px 28px rgba(0,0,0,.5))";
-    root.innerHTML = SVG; el.appendChild(root);
-    parts.headG = root.querySelector('#headG');
-    parts.antBall = root.querySelector('#antBall');
+  /* ---------- local API ---------- */
+  function api(path, opts){
+    return fetch(path, opts).then(function(r){
+      if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(j){
+        throw new Error(j.error || ("HTTP " + r.status));
+      });
+      return r.json();
+    });
   }
-  function setFrame(f, state){
-    if(!root) return;
-    const t = performance.now()/1000;
-    // the ONLY face motion: a subtle idle breath/bob on the whole head
-    const bob = Math.sin(t*1.1)*3 + Math.sin(t*0.45)*1.5;
-    parts.headG.setAttribute('transform',
-      `translate(0 ${bob.toFixed(1)}) rotate(${(Math.sin(t*0.5)*1.1).toFixed(2)} 150 160)`);
-    // the gate turns him gold; error tints red; the face itself never changes
-    parts.antBall.setAttribute('fill',
-      state==="confirming" ? "#f5b942" : state==="error" ? "#ff5a5a" : "#39c2ff");
-    root.style.filter = state==="confirming"
-      ? "drop-shadow(0 0 26px rgba(245,185,66,.75))" : state==="error"
-      ? "drop-shadow(0 0 22px rgba(255,90,90,.6))" : "drop-shadow(0 14px 28px rgba(0,0,0,.5))";
+  function postJSON(path, obj){
+    return api(path, { method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(obj) });
   }
-  return { mount, setFrame };
-})();
-const Centrepiece = CentrepieceHead;
-Centrepiece.mount(document.getElementById('centre'));
 
-/* ============ Summon layer — tap the head, tools pop up; put away, head only ============ */
-const summonEl = document.getElementById('summon');
-const hintBubble = document.getElementById('hintBubble');
-let summoned = false;
-function summon(){
-  summoned = true;
-  summonEl.classList.remove('hidden');
-  hintBubble.classList.add('gone');           // the hint has done its job
-  setTimeout(()=> hintBubble.style.display = 'none', 700);
-}
-function putAway(){
-  summoned = false;
-  summonEl.classList.add('hidden');
-  document.querySelectorAll('.widget').forEach(w=>w.remove());
-  panelCount = 0;
-}
-document.getElementById('centre').addEventListener('click', ()=>{
-  summoned ? putAway() : summon();
-});
-document.getElementById('putAway').addEventListener('click', putAway);
+  /* ---------- status line: real, from /health + /panel/systems ---------- */
+  function refreshStatus(){
+    return api("/health").then(function(h){
+      serverUp = true;
+      return api("/panel/systems").then(function(sys){
+        llmInfo = sys.brain && sys.brain.llm ? sys.brain.llm : null;
+        var bits = ["Local server up"];
+        if(llmInfo){
+          if(!llmInfo.wired) bits.push("brain: deterministic grounded mode (no model backend wired)");
+          else if(llmInfo.available) bits.push("brain: local model endpoint connected");
+          else bits.push("brain: model endpoint unreachable — deterministic grounded mode");
+        }
+        bits.push("gate: " + (h.pending_gate || 0) + " waiting");
+        statusLine.textContent = bits.join(" · ");
+        if(state === "idle") setState("idle", "Online", llmInfo && llmInfo.available ? "Local model connected" : "Grounded mode — memory answers only");
+      });
+    }).catch(function(){
+      serverUp = false;
+      statusLine.textContent = "Local Jarvis server not reachable from this page — start Jarvis and reload. Nothing on this page is simulated.";
+      setState("idle", "Offline", "Local server not reachable");
+    });
+  }
 
-/* ============ State drive (demo, inside the summon layer) ============ */
-let state = "idle", micStream=null, micAnalyser=null, micData=null;
-const DESCS = { idle:"calm, static site face, gentle float", listening:"listening — your voice level drives the presence glow",
-  thinking:"thinking — working it out", working:"focused — task running",
-  speaking:"speaking — the calm site face stays; the voice does the talking", confirming:"the gate — gold, awaiting your word",
-  error:"alert — something needs attention", transcribing:"thinking — working it out" };
-const stateName = document.getElementById('stateName'), stateDesc = document.getElementById('stateDesc'),
-      readout = document.getElementById('frameReadout');
-function fakeLevel(kind, t){ // demo voice envelope when no live feed is attached
-  const s = Math.sin(t*2.1)*0.5+0.5, s2 = Math.sin(t*5.7)*0.5+0.5, s3 = Math.sin(t*11.3)*0.5+0.5;
-  return clamp01((s*0.45 + s2*0.3 + s3*0.25) * (kind==="tts" ? 0.9 : 1.0));
-}
-function micLevel(){
-  if(micAnalyser){ micAnalyser.getByteTimeDomainData(micData);
-    let sum=0; for(let i=0;i<micData.length;i++){ const v=(micData[i]-128)/128; sum+=v*v; }
-    return clamp01(Math.sqrt(sum/micData.length)*3.2); }
-  return fakeLevel("mic", performance.now()/1000);
-}
-document.querySelectorAll('.drive button[data-state]').forEach(b=>{
-  b.addEventListener('click', ()=>{
-    document.querySelectorAll('.drive button[data-state]').forEach(x=>x.classList.remove('on'));
-    b.classList.add('on'); state = b.dataset.state;
-    stateName.textContent = state==="confirming" ? "confirming (gate)" : state;
-    stateDesc.textContent = DESCS[state] || "";
+  /* ---------- waveform bars (driven by real interaction state) ---------- */
+  var waveEl = $("wave"), bars = [];
+  for(var i=0;i<28;i++){ var b=document.createElement("span"); waveEl.appendChild(b); bars.push(b); }
+  setInterval(function(){
+    var base = state==="speaking" ? 20 : state==="listening" ? 16 : state==="thinking" ? 11 : 5;
+    for(var j=0;j<bars.length;j++){
+      var h = 3 + Math.abs(Math.sin(Date.now()/240 + j*0.7)) * base * (0.4 + Math.random()*0.8);
+      bars[j].style.height = h.toFixed(1) + "px";
+    }
+    ampTarget = state==="speaking" ? 0.55 : state==="listening" ? 0.4 : state==="thinking" ? 0.3 : 0.12;
+  }, 90);
+
+  /* ---------- radial tabs + expanding surface ---------- */
+  var TAB_ORDER = ["feed","ideas","goals","artifacts","godseye","wallet","systems"];
+  var TAB_ANGLES = { feed:-Math.PI/2, ideas:-0.6732, goals:0.2250, artifacts:1.1220, godseye:2.0196, wallet:2.9166, systems:3.8146 };
+  var TAB_TITLES = { feed:"Feed", ideas:"Ideas", goals:"Goals", artifacts:"Artifacts", godseye:"God's Eye", wallet:"Wallet", systems:"Systems" };
+  var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
+  var surface = $("surface"), body = $("surfaceBody"), activeTab = null, activeIdx = -1;
+  var segGrow = [0,0,0,0,0,0,0];
+  var closeTimer = null, feedTimer = null;
+  var surfaceFromX = 0;
+
+  /* Tab + segment motion state. tabMotion feeds the CSS vars
+     --push/--pscale on each tab button; segProxy feeds segGrow[],
+     which the core canvas reads every frame. Springs move these;
+     drawCore only renders them. */
+  var tabMotion = tabs.map(function(){ return { push: 1, scale: 1 }; });
+  var segProxy = segGrow.map(function(v){ return { v: v }; });
+  function applyTabMotion(i){
+    tabs[i].style.setProperty("--push", tabMotion[i].push.toFixed(4));
+    tabs[i].style.setProperty("--pscale", tabMotion[i].scale.toFixed(4));
+  }
+  function springTab(i, opening){
+    springProps("tab" + i, tabMotion[i],
+      opening ? { push: 1.17, scale: 1.1 } : { push: 1, scale: 1 },
+      function(){ applyTabMotion(i); });
+  }
+  function springSegs(){
+    for(var si=0; si<segProxy.length; si++){
+      (function(i){
+        springProps("seg" + i, segProxy[i], { v: i === activeIdx ? 1 : 0 },
+          function(){ segGrow[i] = segProxy[i].v; });
+      })(si);
+    }
+  }
+
+  function emptyState(title, reason){
+    return '<div class="empty"><b>' + esc(title) + '</b>' +
+      'Nothing yet — Jarvis writes here as it works.' +
+      (reason ? '<br><span>' + esc(reason) + '</span>' : '') + '</div>';
+  }
+
+  function renderPanel(name, data){
+    $("surfaceTag").textContent = data.status === "live" ? "Live · local" : "Empty · local";
+    if(name === "feed") return renderFeed(data);
+    if(name === "ideas") return renderIdeas(data);
+    if(name === "goals") return renderGoals(data);
+    if(name === "artifacts") return renderArtifacts(data);
+    if(name === "godseye") return renderGodsEye(data);
+    if(name === "wallet") return renderWallet(data);
+    if(name === "systems") return renderSystems(data);
+  }
+
+  function renderFeed(data){
+    var html = "";
+    var pending = data.gate_pending || [];
+    if(pending.length){
+      html += '<div class="subhead">Waiting at the gate — your tap decides</div>';
+      pending.forEach(function(a){
+        html += '<div class="gate-item"><div class="gt">' + esc(a.title) +
+          '<small>' + esc(a.kind) + ' · ' + esc(a.id) + '</small></div>' +
+          '<button class="btn gold" data-approve="' + esc(a.id) + '">Approve</button>' +
+          '<button class="btn" data-reject="' + esc(a.id) + '">Reject</button></div>';
+      });
+    }
+    var events = data.events || [];
+    if(events.length){
+      html += '<div class="subhead">What this Jarvis has actually done</div><div class="log">';
+      events.forEach(function(e){
+        var t = String(e.ts || "").replace("T", " ").replace("+00:00", " UTC");
+        html += '<div><span class="t">[' + esc(t) + ']</span> <span class="' +
+          (e.kind === "gate" ? "gate-line" : "kind") + '">' + esc(e.kind) + '</span> ' +
+          esc(e.text) + '</div>';
+      });
+      html += '</div>';
+    }
+    if(!events.length && !pending.length){
+      html += emptyState("The feed is empty", data.reason || "");
+    }
+    html += '<div class="row-actions"><button class="btn" id="refreshPanel" type="button">Refresh</button></div>';
+    body.innerHTML = html;
+    var log = body.querySelector(".log");
+    if(log) log.scrollTop = log.scrollHeight;
+    wireGateButtons();
+  }
+
+  function renderIdeas(data){
+    if(data.status !== "live" || !(data.ideas || []).length){
+      body.innerHTML = emptyState("No ideas recorded", data.reason || "");
+      return;
+    }
+    var html = '<div class="cards">';
+    data.ideas.forEach(function(i){
+      html += '<div class="card">' +
+        (i.status ? '<span class="chip">' + esc(i.status) + '</span>' : '') +
+        '<h3>' + esc(i.title) + '</h3><p>' + esc(i.note) + '</p></div>';
+    });
+    body.innerHTML = html + '</div>';
+  }
+
+  function renderGoals(data){
+    if(data.status !== "live" || !(data.goals || []).length){
+      body.innerHTML = emptyState("No goals recorded", data.reason || "");
+      return;
+    }
+    var html = "";
+    data.goals.forEach(function(g){
+      html += '<div class="goal"><div class="g-top"><b>' + esc(g.title) + '</b>' +
+        (typeof g.progress_pct === "number" ? '<span>' + g.progress_pct + '%</span>' : '<span>no % recorded</span>') +
+        '</div>';
+      if(typeof g.progress_pct === "number")
+        html += '<div class="bar"><i style="width:' + g.progress_pct + '%"></i></div>';
+      if(g.note) html += '<p>' + esc(g.note) + '</p>';
+      html += '</div>';
+    });
+    body.innerHTML = html;
+  }
+
+  function renderArtifacts(data){
+    if(data.status !== "live" || !(data.artifacts || []).length){
+      body.innerHTML = emptyState("No artifacts indexed", data.reason || "");
+      return;
+    }
+    var html = '<div class="cards">';
+    data.artifacts.forEach(function(a){
+      html += '<div class="card"><span class="chip mut">' + esc(a.kind) + '</span>' +
+        '<h3>' + esc(a.name) + '</h3><p>' + esc(a.summary) + '</p>' +
+        '<p>' + esc(a.path_or_url) + '</p></div>';
+    });
+    body.innerHTML = html + '</div>';
+  }
+
+  function renderGodsEye(data){
+    if(data.status !== "live" || !data.graph){
+      body.innerHTML = emptyState("No brain graph on this machine", data.reason || "");
+      stopGlobe();
+      return;
+    }
+    var g = data.graph;
+    var cats = Object.keys(g.by_category || {}).map(function(k){
+      return k + " " + g.by_category[k];
+    }).join(" · ");
+    var html = '<div class="globe-wrap">' +
+      '<canvas id="globeCanvas" width="680" height="680" aria-label="Brain graph globe"></canvas>' +
+      '<div class="globe-cap">Brain graph — ' + g.nodes + ' nodes · ' + g.edges + ' edges' +
+      (g.graph_last_synced ? '<br>last synced ' + esc(g.graph_last_synced) : '') +
+      (cats ? '<br>' + esc(cats) : '') + '</div></div>';
+    var sample = (g.node_sample || []).slice(0, 12);
+    if(sample.length){
+      html += '<div class="subhead">Nodes (sample)</div><ul class="node-list">';
+      sample.forEach(function(n){
+        html += '<li><b>' + esc(n.label || n.id) + '</b> — ' + esc(n.category || "") + '</li>';
+      });
+      html += '</ul>';
+      if(g.edges_sampled) html += '<p class="lede">Edge sample is bounded in the feed; counts above are exact.</p>';
+    }
+    body.innerHTML = html;
+    startGlobe();
+  }
+
+  function renderWallet(data){
+    if(data.status !== "live" || !data.wallet){
+      body.innerHTML = emptyState("Wallet not wired", data.reason || "");
+      return;
+    }
+    var w = data.wallet, cur = w.currency || "USD";
+    var html = '<div class="wallets">' +
+      '<div class="card"><span class="chip gold">Crypto</span><h3>' +
+        (w.crypto_address ? esc(w.crypto_address) : 'Not configured') + '</h3><p>' +
+        esc(w.crypto) + '. ' +
+        (w.crypto_chain ? 'Chain: ' + esc(w.crypto_chain) + '. ' : '') +
+        'Public address only — keys are Kevin\'s, never in Jarvis.</p></div>' +
+      '<div class="card"><span class="chip gold">Product</span><h3>Stripe by reference</h3><p>Env vars ' +
+        esc(w.stripe_secret_env) + ' / ' + esc(w.stripe_publishable_env) +
+        ' — names only; values live in the environment.</p></div>' +
+      '<div class="card"><span class="chip gold">Spending</span><h3>' +
+        money(data.spent_today_cents || 0, cur) + ' today</h3><p>Against the daily cap below. ' +
+        esc(w.executor) + '.</p></div></div>';
+    html += '<div class="subhead">Spending rules — this machine\'s config</div><ul class="rules">' +
+      '<li><b>' + money(w.approval_threshold_cents, cur) + '+</b> — needs Kevin\'s approval first</li>' +
+      '<li><b>' + money(w.per_tx_cap_cents, cur) + '</b> — hard cap per transaction</li>' +
+      '<li><b>' + money(w.daily_cap_cents, cur) + '</b> — daily cap</li>' +
+      '<li><b>Append-only</b> — the ledger can be added to, never edited</li></ul>';
+    var entries = (data.ledger || []).slice().reverse();
+    html += '<div class="subhead">Ledger</div>';
+    if(!entries.length){
+      html += '<p class="lede">No ledger entries yet — no spend has been proposed, approved, or denied.</p>';
+    } else {
+      html += '<ul class="ledger">';
+      entries.forEach(function(e){
+        html += '<li><span>#' + e.seq + ' · ' + esc(e.purpose) +
+          '<span class="why">' + esc(e.ts) + ' · ' + esc(e.status) + ' — ' + esc(e.reason) + '</span></span>' +
+          '<span class="amt">' + money(e.amount_cents, e.currency) + '</span></li>';
+      });
+      html += '</ul>';
+    }
+    body.innerHTML = html;
+  }
+
+  function meter(label, pct){
+    if(pct == null) return "";
+    return '<div class="meter"><label>' + label + ' <b>' + pct + '%</b></label>' +
+      '<div class="bar"><i style="width:' + pct + '%"></i></div></div>';
+  }
+  function renderSystems(data){
+    var d = data.diagnostics || {}, b = data.brain || {}, llm = b.llm || {};
+    var html = '<div class="sys">';
+    html += '<div class="sys-row"><span class="led ' + (llm.available ? "on" : llm.wired ? "idle" : "off") + '"></span>' +
+      '<span class="nm">Language model<small>' + esc(llm.detail || "not reported") + '</small></span>' +
+      '<span class="st">' + (llm.available ? "Connected" : llm.wired ? "Unreachable" : "Not wired") + '</span></div>';
+    html += '<div class="sys-row"><span class="led on"></span>' +
+      '<span class="nm">Memory<small>' +
+        (b.memory_facts == null ? "count unavailable" : b.memory_facts + " facts stored") +
+      '</small></span><span class="st">Local</span></div>';
+    html += '<div class="sys-row"><span class="led ' + (data.gate_pending ? "idle" : "on") + '"></span>' +
+      '<span class="nm">Approval gate<small>' + (data.gate_pending || 0) + ' action(s) waiting on Kevin</small></span>' +
+      '<span class="st">' + (data.gate_pending ? "Waiting" : "Clear") + '</span></div>';
+    html += '<div class="sys-row"><span class="led on"></span>' +
+      '<span class="nm">Schedule<small>' + (b.schedule_upcoming || 0) + ' upcoming item(s) in the local book</small></span>' +
+      '<span class="st">Local</span></div>';
+    html += '<div class="sys-row"><span class="led on"></span>' +
+      '<span class="nm">Server<small>' + esc(data.host || "") + ' · up ' +
+        Math.floor((data.server_uptime_seconds || 0) / 60) + ' min · ' + esc(data.host_note || "") +
+      '</small></span><span class="st">This host</span></div>';
+    html += '</div>';
+    html += '<div class="subhead">Host diagnostics — read live from this machine</div><div class="meters">';
+    html += meter("CPU load", d.load_pct);
+    html += meter("Memory", d.memory ? d.memory.used_pct : null);
+    html += meter("Disk", d.disk ? d.disk.used_pct : null);
+    html += '</div>';
+    if(d.memory) html += '<p class="lede">Memory ' + d.memory.used_mb + ' / ' + d.memory.total_mb + ' MB · Disk ' +
+      d.disk.used_gb + ' / ' + d.disk.total_gb + ' GB · ' + esc(d.platform || "") +
+      ' · ' + (d.cpu_count || "?") + ' CPUs</p>';
+    html += '<div class="row-actions"><button class="btn" id="refreshPanel" type="button">Refresh</button></div>';
+    body.innerHTML = html;
+    wireRefresh();
+  }
+
+  function wireRefresh(){
+    var r = body.querySelector("#refreshPanel");
+    if(r) r.addEventListener("click", function(){ loadPanel(activeTab); });
+  }
+  function wireGateButtons(){
+    wireRefresh();
+    body.querySelectorAll("[data-approve]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        btn.disabled = true;
+        postJSON("/gate/approve", { id: btn.getAttribute("data-approve") })
+          .then(function(){ loadPanel("feed"); refreshStatus(); })
+          .catch(function(e){ btn.disabled = false; alert("Gate: " + e.message); });
+      });
+    });
+    body.querySelectorAll("[data-reject]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        btn.disabled = true;
+        postJSON("/gate/reject", { id: btn.getAttribute("data-reject") })
+          .then(function(){ loadPanel("feed"); refreshStatus(); })
+          .catch(function(e){ btn.disabled = false; alert("Gate: " + e.message); });
+      });
+    });
+  }
+
+  function loadPanel(name){
+    if(!serverUp){
+      body.innerHTML = emptyState("Local server not reachable",
+        "This panel reads the Jarvis server on this machine — start Jarvis and reload.");
+      return;
+    }
+    body.innerHTML = '<p class="lede">Reading local state…</p>';
+    api("/panel/" + name).then(function(data){
+      if(activeTab !== name) return;
+      renderPanel(name, data);
+      if(name === "feed"){
+        clearInterval(feedTimer);
+        feedTimer = setInterval(function(){
+          if(activeTab === "feed") loadPanel("feed");
+        }, 5000);
+      }
+    }).catch(function(e){
+      if(activeTab !== name) return;
+      body.innerHTML = emptyState("Panel unavailable", e.message);
+    });
+  }
+
+  function openTab(name, btn){
+    if(activeTab === name){ closeSurface(); return; }
+    activeTab = name;
+    activeIdx = TAB_ORDER.indexOf(name);
+    tabs.forEach(function(t){
+      var on = t.getAttribute("data-tab") === name;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-pressed", on ? "true" : "false");
+      springTab(TAB_ORDER.indexOf(t.getAttribute("data-tab")), on);
+    });
+    springSegs();
+    var a = TAB_ANGLES[name];
+    surfaceFromX = Math.round(Math.cos(a)*26);
+    surface.style.setProperty("--fromX", surfaceFromX + "px");
+    surface.style.transformOrigin = (50 + Math.cos(a)*42) + "% 0%";
+    $("surfaceTitle").textContent = TAB_TITLES[name];
+    clearTimeout(closeTimer);
+    surface.hidden = false;
+    surface.classList.remove("closing");
+    surface.classList.remove("opening");
+    if(hasAnime && !reduced){
+      /* unfold on a spring, out of the tab's own direction */
+      killAnim("surface");
+      window.anime.set(surface, { translateX: surfaceFromX, translateY: -18, scale: 0.86, opacity: 0 });
+      liveAnims.surface = window.anime({
+        targets: surface, translateX: 0, translateY: 0, scale: 1, opacity: 1,
+        easing: "spring(1, 80, 12, 0)",
+        complete: function(){ delete liveAnims.surface; }
+      });
+    } else {
+      void surface.offsetWidth;
+      surface.classList.add("opening");
+    }
+    if(name !== "godseye") stopGlobe();
+    loadPanel(name);
+    setTimeout(function(){ surface.scrollIntoView({behavior: reduced ? "auto" : "smooth", block:"nearest"}); }, 60);
+  }
+  function closeSurface(){
+    if(!activeTab) return;
+    activeTab = null; activeIdx = -1;
+    clearInterval(feedTimer);
+    tabs.forEach(function(t){
+      t.classList.remove("active"); t.setAttribute("aria-pressed","false");
+      springTab(TAB_ORDER.indexOf(t.getAttribute("data-tab")), false);
+    });
+    springSegs();
+    stopGlobe();
+    surface.classList.remove("opening");
+    clearTimeout(closeTimer);
+    if(hasAnime && !reduced){
+      killAnim("surface");
+      liveAnims.surface = window.anime({
+        targets: surface, translateX: surfaceFromX, translateY: -10, scale: 0.9, opacity: 0,
+        duration: 260, easing: "easeInQuad",
+        complete: function(){
+          delete liveAnims.surface;
+          surface.hidden = true;
+          window.anime.set(surface, { translateX: 0, translateY: 0, scale: 1, opacity: 1 });
+        }
+      });
+    } else {
+      surface.classList.add("closing");
+      closeTimer = setTimeout(function(){ surface.hidden = true; surface.classList.remove("closing"); }, reduced ? 10 : 270);
+    }
+  }
+  tabs.forEach(function(btn){
+    btn.addEventListener("click", function(){ openTab(btn.getAttribute("data-tab"), btn); });
   });
-});
-document.getElementById('micBtn').addEventListener('click', async (e)=>{
-  if(micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream=null; micAnalyser=null;
-    e.target.textContent = "🎙 Use my mic"; return; }
-  try{
-    micStream = await navigator.mediaDevices.getUserMedia({audio:true});
-    const ctx = new AudioContext(); const src = ctx.createMediaStreamSource(micStream);
-    micAnalyser = ctx.createAnalyser(); micAnalyser.fftSize = 1024;
-    micData = new Uint8Array(micAnalyser.fftSize); src.connect(micAnalyser);
-    e.target.textContent = "🎙 Mic live — tap to stop";
-    document.querySelector('[data-state="listening"]').click();
-  }catch(err){ e.target.textContent = "🎙 Mic blocked — demo level running"; }
-});
-(function tick(){
-  const t = performance.now()/1000;
-  const f = presenceFrame(state, micLevel(), fakeLevel("tts", t));
-  Centrepiece.setFrame(f, state);
-  readout.textContent = `mode ${f.mode} · glow ${f.glow.toFixed(2)} · pulse ${f.pulse.toFixed(2)} @ ${f.pulseHz.toFixed(1)} Hz · level source: ${f.source}`;
-  requestAnimationFrame(tick);
-})();
+  $("surfaceClose").addEventListener("click", closeSurface);
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeSurface(); });
 
-/* ============ REAL DATA (baked at build, sources labelled) ============ */
-const DATA = {
-  weather: { // weather.com, London ON — fetched Sat 2026-11-28 ~19:15 EST
-    now:"Mostly cloudy · 4°C", humidity:"84%", wind:"SW 13 km/h", pressure:"1008 hPa, rising",
-    aqi:"46 (Good)", sunset:"4:52 PM", tonight:"Cloudy, 4°C, gusts to 32 km/h",
-    tomorrow:"Sun Nov 29 — high 9°C, rain moving in through the afternoon (heavy by evening)",
-    source:"weather.com — London, ON · snapshot Sat Nov 28, 2026, ~7:15 PM EST" },
-  goals: [ // user_goal records, active
-    { t:"$10,000 a month in income", s:"SquaresUp is live at squaresup.ca with PayPal billing and a 7-day trial; launch posts approved, waiting on Kevin's one-pass go. Sales check Nov 28: $0 so far — money in first, no ad spend until revenue exists." },
-    { t:"Chrome Extension Factory — daily builds & Store launches", s:"No build on November 28; the next Factory run lands November 29." } ],
-  schedule: [ { t:"Call Nolan (WellnessLiving)", w:"Sun Nov 29 · 9:00 AM" } ], // jarvis/state/schedule.json
-  activity: [ // Sat Nov 28, 2026 — real work, from the day's record
-    "Jarvis v1 built & packaged — voice loop, approval gate, memory packing; presence state model tested",
-    "Agency Agents roster (144+ specialists) imported as the crew backbone",
-    "Tool Scout skill built and registered",
-    "Memory in a Box — sandbox + demo videos done; the 300 scored it 7.5 overall / 7.6 trust / 43% would-clone",
-    "Bug Exterminator daily hunt — candidate UR-1 tested and disproven clean; nothing filed",
-    "GitHub — Phone Hands v0.3.2 and the GTAsix backup pushed; five repos queued for creation",
-    "Jeff Kaltman (Cincinnati) pack — 3 owner numbers still unverified; ring-check lanes blocked (one wallet frozen at $0, one at its daily cap)" ],
-  report: [
-    { h:"Money", b:"$150 CAD in motion (three $50 first packs: Cameron, Ali Ahmed, Jeff) · $0 closed · $0 product sales today. PayPal verified: no payment received." },
-    { h:"Built today", b:"Jarvis v1 end-to-end (79/79 tests on the final pass), the crew roster import, Tool Scout, the Memory in a Box sandbox, and this presence layer." },
-    { h:"Blocked", b:"Jeff's ring checks wait on a Vapi top-up (your card, in Vapi billing) or tomorrow's cap reset. Five GitHub repos wait on a 1-minute create in your signed-in browser each." },
-    { h:"Next", b:"Lesson 1 drops Sat Dec 5, 7 PM Toronto. Cameron's sample sends the moment he replies with an email. SquaresUp launch posts are approved and waiting on your go." } ]
-};
-
-/* ============ Floating widgets — draggable, stay where dropped, closable ============ */
-const stage = document.getElementById('stage');
-let zTop = 30;
-function spawnWidget(title, tag, bodyHTML, x, y){
-  const w = document.createElement('div'); w.className = 'widget';
-  w.style.left = x+'px'; w.style.top = y+'px'; w.style.zIndex = ++zTop;
-  w.innerHTML = `<div class="bar"><span class="t">${title}</span><span class="tag">${tag}</span>
-    <button class="x" aria-label="Close">✕</button></div><div class="body">${bodyHTML}</div>`;
-  stage.appendChild(w);
-  const bar = w.querySelector('.bar');
-  bar.addEventListener('pointerdown', e=>{
-    if(e.target.classList.contains('x')) return;
-    w.style.zIndex = ++zTop;
-    const r = stage.getBoundingClientRect(), wr = w.getBoundingClientRect();
-    const dx = e.clientX - wr.left, dy = e.clientY - wr.top;
-    const move = ev => { w.style.left = Math.max(0, Math.min(ev.clientX - r.left - dx, r.width - 60))+'px';
-                         w.style.top  = Math.max(0, ev.clientY - r.top - dy)+'px'; };
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
-  });
-  w.querySelector('.x').addEventListener('click', ()=> w.remove());
-  return w;
-}
-function stageSpot(i){ const r = stage.getBoundingClientRect();
-  return [ Math.max(8, r.width - 360 - (i%2)*30), 20 + i*36 ]; }
-
-const PANELS = {
-  goals(){ return DATA.goals.map(g=>`<div class="goal"><div class="gt">${g.t}</div><div class="muted">${g.s}</div></div>`).join('')
-    + `<p class="small muted">Kevin's live goal records — Goals lives here in the dock, one tap from the head.</p>`; },
-  report(){ return DATA.report.map((s,i)=>`<div class="slide ${i===0?'on':''}"><h4>${i+1}/${DATA.report.length} · ${s.h}</h4><p>${s.b}</p></div>`).join('')
-    + `<div class="slidenav"><button class="pv">← Prev</button><button class="nx">Next →</button><span class="muted small">Daily report — slideshow form, per spec</span></div>`; },
-  weather(){ const w = DATA.weather; return `<div class="big">${w.now}</div>
-    <div class="row"><span class="muted">Humidity</span><span>${w.humidity}</span></div>
-    <div class="row"><span class="muted">Wind</span><span>${w.wind}</span></div>
-    <div class="row"><span class="muted">Pressure</span><span>${w.pressure}</span></div>
-    <div class="row"><span class="muted">Air quality</span><span>${w.aqi}</span></div>
-    <div class="row"><span class="muted">Sunset</span><span>${w.sunset}</span></div>
-    <p><b>Tonight:</b> ${w.tonight}<br><b>Tomorrow:</b> ${w.tomorrow}</p>
-    <p class="small muted">${w.source}</p>`; },
-  notes(){ return DATA.schedule.map(s=>`<div class="goal"><div class="gt">${s.t}</div><div class="muted">${s.w}</div></div>`).join('')
-    + `<p class="small muted">From the assistant's own schedule store. A free-form notes pad isn't wired on this web surface yet — labelled honestly, nothing invented.</p>`; },
-  mail(){ return `<p>The assistant's own mailbox is spec'd in OPERATIONS.md (its own AgentMail address, tracks all mail).</p>
-    <p class="small muted">Live mail feed is NOT wired into this web surface yet — no messages shown rather than fake ones.</p>`; },
-  activity(){ return `<ul>${DATA.activity.map(a=>`<li>${a}</li>`).join('')}</ul>
-    <p class="small muted">Saturday Nov 28, 2026 — from the day's real work record.</p>`; }
-};
-const TITLES = { goals:"Goals", report:"Daily Report", weather:"Weather — London, ON",
-  notes:"Notes & Schedule", mail:"Mail", activity:"Activity — today" };
-let panelCount = 0;
-document.querySelectorAll('#dock button').forEach(b=>{
-  b.addEventListener('click', ()=>{
-    const k = b.dataset.panel, [x,y] = stageSpot(panelCount++);
-    const w = spawnWidget(TITLES[k], "orb dock", PANELS[k](), x, y);
-    if(k==="report"){ let i = 0; const slides = w.querySelectorAll('.slide');
-      const show = n => { slides.forEach((s,j)=> s.classList.toggle('on', j===n)); };
-      w.querySelector('.nx').addEventListener('click', ()=>{ i=(i+1)%slides.length; show(i); });
-      w.querySelector('.pv').addEventListener('click', ()=>{ i=(i-1+slides.length)%slides.length; show(i); }); }
-  });
-});
-
-/* ============ On-the-fly widget generation ============ */
-document.getElementById('genWx').addEventListener('click', ()=>{
-  const [x,y] = stageSpot(panelCount++);
-  spawnWidget("Weather — London, ON", "generated on the fly", PANELS.weather(), x, y);
-});
-document.getElementById('genBtc').addEventListener('click', async ()=>{
-  const [x,y] = stageSpot(panelCount++);
-  const w = spawnWidget("Bitcoin — BTC/USDT", "generated on the fly",
-    `<div class="btcprice big">…</div><div class="btcchart" style="height:180px"></div>
-     <p class="small muted btcnote">Loading live candles from Binance public data…</p>`, x, y);
-  try{
-    const res = await fetch("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=72");
-    const raw = await res.json();
-    const data = raw.map(k=>({ time: Math.floor(k[0]/1000), value: parseFloat(k[4]) }));
-    const el = w.querySelector('.btcchart');
-    const chart = LightweightCharts.createChart(el, { width: el.clientWidth, height: 180,
-      layout:{ background:{color:'transparent'}, textColor:'#8fa3c8' },
-      grid:{ vertLines:{color:'#1b2740'}, horzLines:{color:'#1b2740'} },
-      timeScale:{ timeVisible:true } });
-    chart.addLineSeries({ color:'#f5b942', lineWidth:2 }).setData(data);
-    chart.timeScale().fitContent();
-    const last = data[data.length-1].value;
-    w.querySelector('.btcprice').textContent = "$" + last.toLocaleString(undefined,{maximumFractionDigits:0});
-    w.querySelector('.btcnote').textContent = "Live — Binance public API, hourly closes, last 72h. Generated on request; not a standing widget.";
-  }catch(err){
-    w.querySelector('.btcprice').textContent = "—";
-    w.querySelector('.btcnote').textContent = "Live price fetch was blocked from this browser — the widget generated fine; the data feed didn't answer. No number shown rather than a stale one.";
+  /* ---------- core canvas (DPR-sharp) ---------- */
+  var cv = $("coreCanvas"), ctx = cv.getContext("2d");
+  var CS = 400;
+  function sizeCanvas(){
+    var rect = cv.getBoundingClientRect();
+    var dpr = Math.max(window.devicePixelRatio || 1, 2);
+    var px = Math.max(2, Math.round(rect.width * dpr));
+    if(cv.width !== px){ cv.width = px; cv.height = px; }
   }
-});
+  sizeCanvas();
+  window.addEventListener("resize", sizeCanvas);
+
+  var particles = [];
+  for(var p=0;p<150;p++){
+    particles.push({ a: Math.random()*Math.PI*2, r: 118 + Math.random()*62, s: 0.0016 + Math.random()*0.004, sz: 0.8 + Math.random()*1.9 });
+  }
+  var arcs = [];
+  var ripples = [];
+  var sweepA = 0;
+
+  function ring(r, rot, dash, color, width, u){
+    ctx.beginPath();
+    ctx.setLineDash(dash);
+    ctx.lineDashOffset = rot;
+    ctx.strokeStyle = color; ctx.lineWidth = width*u;
+    ctx.arc(0, 0, r*u, 0, Math.PI*2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function drawCore(now){
+    sizeCanvas();
+    var Wpx = cv.width, u = Wpx / CS;
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,Wpx,Wpx);
+    ctx.translate(Wpx/2, Wpx/2);
+    amp += (ampTarget - amp) * 0.06;
+    var speed = state==="thinking" ? 2.6 : state==="listening" ? 1.4 : 1;
+    var pulse = 1 + Math.sin(now/620) * 0.02 + amp * 0.09 * Math.sin(now/130);
+    sweepA += 0.004 * speed * (reduced ? 0 : 1);
+
+    var glowLayers = [ [238, 0.16 + amp*0.30], [188, 0.12], [140, 0.10] ];
+    for(var gl=0; gl<glowLayers.length; gl++){
+      var gr = glowLayers[gl][0]*u, ga = glowLayers[gl][1];
+      var g = ctx.createRadialGradient(0,0,4,0,0,gr);
+      g.addColorStop(0, "rgba(63,210,255," + ga + ")");
+      g.addColorStop(0.55, "rgba(63,210,255," + (ga*0.35) + ")");
+      g.addColorStop(1, "rgba(63,210,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0,0,gr,0,Math.PI*2); ctx.fill();
+    }
+
+    for(var si=0; si<7; si++){
+      var grow = segGrow[si]; /* spring-driven (springSegs); rendered here */
+      var ca = TAB_ANGLES[TAB_ORDER[si]];
+      var segR = (168 + grow*20) * pulse;
+      var half = 0.335;
+      ctx.beginPath();
+      ctx.arc(0, 0, segR*u, ca - half, ca + half);
+      if(grow > 0.03){
+        ctx.strokeStyle = "rgba(255,201,94," + (0.25 + grow*0.75) + ")";
+        ctx.lineWidth = (7 + grow*6)*u;
+        ctx.shadowColor = "rgba(255,201,94,.8)"; ctx.shadowBlur = 22*grow*u;
+      } else {
+        ctx.strokeStyle = "rgba(63,210,255,0.5)";
+        ctx.lineWidth = 5*u;
+        ctx.shadowBlur = 0;
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ca)*segR*u, Math.sin(ca)*segR*u, (2 + grow*1.6)*u, 0, Math.PI*2);
+      ctx.fillStyle = grow > 0.03 ? "rgba(255,201,94,.95)" : "rgba(140,230,255,.8)";
+      ctx.fill();
+    }
+
+    ring(146*pulse,  now/38*speed,  [46,26], "rgba(63,210,255,0.42)", 2.4, u);
+    ring(132*pulse, -now/55*speed,  [10,16], "rgba(63,210,255,0.30)", 4, u);
+    ring(112*pulse,  now/90*speed,   [90,40], "rgba(120,225,255,0.5)", 1.8, u);
+
+    if(state==="thinking" || state==="idle"){
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      ctx.arc(0,0,146*pulse*u, sweepA, sweepA + 0.5);
+      ctx.closePath();
+      ctx.fillStyle = state==="thinking" ? "rgba(63,210,255,0.13)" : "rgba(63,210,255,0.05)";
+      ctx.fill();
+    }
+
+    if(state==="listening" && !reduced && Math.random() < 0.06 && ripples.length < 4){
+      ripples.push({ r: 165, life: 1 });
+    }
+    for(var rp=ripples.length-1; rp>=0; rp--){
+      var rip = ripples[rp];
+      rip.r -= 1.5; rip.life -= 0.012;
+      if(rip.life <= 0 || rip.r < 70){ ripples.splice(rp,1); continue; }
+      ctx.beginPath(); ctx.arc(0,0,rip.r*u,0,Math.PI*2);
+      ctx.strokeStyle = "rgba(140,230,255," + (rip.life*0.4) + ")"; ctx.lineWidth = 1.6*u; ctx.stroke();
+    }
+
+    if(!reduced && Math.random() < 0.014 && arcs.length < 3){
+      arcs.push({ a1: Math.random()*Math.PI*2, a2: 0, r: 118 + Math.random()*36, life: 1 });
+      arcs[arcs.length-1].a2 = arcs[arcs.length-1].a1 + 0.5 + Math.random()*0.9;
+    }
+    for(var ai=arcs.length-1; ai>=0; ai--){
+      var arc = arcs[ai]; arc.life -= 0.03;
+      if(arc.life <= 0){ arcs.splice(ai,1); continue; }
+      ctx.beginPath();
+      var steps = 14;
+      for(var stp=0; stp<=steps; stp++){
+        var aa = arc.a1 + (arc.a2-arc.a1)*(stp/steps);
+        var rr = arc.r + (stp>0 && stp<steps ? (Math.random()-0.5)*9 : 0);
+        var xx = Math.cos(aa)*rr*u, yy = Math.sin(aa)*rr*u;
+        if(stp===0) ctx.moveTo(xx,yy); else ctx.lineTo(xx,yy);
+      }
+      ctx.strokeStyle = "rgba(190,240,255," + (arc.life*0.75) + ")";
+      ctx.lineWidth = 1.4*u; ctx.stroke();
+    }
+
+    ctx.fillStyle = "rgba(140,230,255,0.85)";
+    for(var k=0;k<particles.length;k++){
+      var pt = particles[k];
+      if(!reduced) pt.a += pt.s * speed;
+      var rr2 = pt.r * pulse;
+      ctx.beginPath(); ctx.arc(Math.cos(pt.a)*rr2*u, Math.sin(pt.a)*rr2*u, pt.sz*u, 0, Math.PI*2); ctx.fill();
+    }
+
+    var coreR = 66 * (1 + amp*0.16*Math.sin(now/120) + Math.sin(now/700)*0.015);
+    var cg = ctx.createRadialGradient(0,0,2,0,0,coreR*u);
+    cg.addColorStop(0, "rgba(240,253,255,0.99)");
+    cg.addColorStop(0.35, "rgba(150,228,255,0.92)");
+    cg.addColorStop(0.75, "rgba(40,160,220,0.55)");
+    cg.addColorStop(1, "rgba(20,90,150,0.05)");
+    ctx.fillStyle = cg;
+    ctx.beginPath(); ctx.arc(0,0,coreR*u,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0,0,(coreR+8)*u,0,Math.PI*2);
+    ctx.strokeStyle = "rgba(160,235,255," + (0.35+amp*0.4) + ")"; ctx.lineWidth = 2*u; ctx.stroke();
+
+    requestAnimationFrame(drawCore);
+  }
+  requestAnimationFrame(drawCore);
+
+  /* ---------- speech out: the brain's REAL reply, read aloud ---------- */
+  function speak(text){
+    if(!voiceOn || !("speechSynthesis" in window)) return;
+    try{
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.02; u.pitch = 0.82;
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  $("speakBtn").addEventListener("click", function(){
+    voiceOn = !voiceOn;
+    this.textContent = voiceOn ? "🔊 Voice on" : "🔇 Voice off";
+    this.setAttribute("aria-pressed", voiceOn ? "true" : "false");
+    if(!voiceOn && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+
+  /* ---------- commands: POST /say, show the brain's actual reply ---------- */
+  function setState(s, word, sub){
+    var wordChanged = stateWord.textContent !== word;
+    state = s; stateWord.textContent = word; stateSub.textContent = sub;
+    if(wordChanged && hasAnime && !reduced){
+      /* the core acknowledges the state change with a small settle */
+      window.anime({ targets: ".core-state", scale: [0.94, 1], opacity: [0.5, 1],
+        duration: 480, easing: "easeOutExpo" });
+    }
+  }
+  function showReply(text, awaiting, gateId){
+    replyEl.innerHTML = "";
+    var who = document.createElement("span"); who.className = "who"; who.textContent = "JARVIS";
+    var b = document.createElement("span"); b.textContent = text;
+    replyEl.appendChild(who); replyEl.appendChild(b);
+    if(awaiting){
+      var note = document.createElement("span");
+      note.style.display = "block"; note.style.marginTop = "6px"; note.style.color = "var(--gold)";
+      note.textContent = "Waiting on your word — say yes or no" + (gateId ? " (gate " + gateId + ")" : "") + ".";
+      replyEl.appendChild(note);
+    }
+    if(hasAnime && !reduced){
+      window.anime({ targets: replyEl, opacity: [0, 1], translateY: [10, 0],
+        duration: 420, easing: "easeOutExpo" });
+    }
+  }
+  function sendCommand(text){
+    text = (text || "").trim();
+    if(!text || busy) return;
+    if(!serverUp){
+      showReply("The local Jarvis server isn't reachable from this page, so I can't run that. Start Jarvis and reload.", false, null);
+      return;
+    }
+    busy = true;
+    setState("thinking", "Thinking", "The local brain is working");
+    postJSON("/say", { text: text }).then(function(out){
+      busy = false;
+      setState("speaking", "Speaking", "The brain's reply");
+      showReply(out.reply || "", out.awaiting_confirmation, out.gate_action_id);
+      speak(out.reply || "");
+      refreshStatus();
+      if(activeTab === "feed") loadPanel("feed");
+      setTimeout(function(){ if(state==="speaking") setState("idle","Online","Awaiting command"); }, 1200);
+    }).catch(function(e){
+      busy = false;
+      setState("idle", "Error", "The local server did not answer");
+      showReply("The local server returned an error: " + e.message, false, null);
+    });
+  }
+  $("askForm").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var v = $("askInput").value;
+    $("askInput").value = "";
+    sendCommand(v);
+  });
+
+  /* ---------- speech in: real recognition or an honest refusal ---------- */
+  var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var recog = null;
+  if(!Rec){
+    $("talkBtn").textContent = "🎙 No mic input in this browser";
+    $("talkBtn").disabled = true;
+    $("talkBtn").title = "This browser has no speech recognition — type a command instead. Jarvis does not fake listening.";
+  }
+  $("talkBtn").addEventListener("click", function(){
+    if(!Rec) return;
+    if(listening){ if(recog) recog.stop(); return; }
+    recog = new Rec();
+    recog.lang = "en-CA"; recog.interimResults = false;
+    recog.onstart = function(){
+      listening = true;
+      $("talkBtn").textContent = "⏹ Stop listening";
+      $("talkBtn").classList.add("live");
+      setState("listening", "Listening", "Microphone live");
+    };
+    recog.onresult = function(e){
+      sendCommand(e.results[0][0].transcript);
+    };
+    recog.onerror = function(e){
+      setState("idle", "Online", "Mic: " + e.error);
+    };
+    recog.onend = function(){
+      listening = false;
+      $("talkBtn").textContent = "🎙 Talk";
+      $("talkBtn").classList.remove("live");
+      if(state==="listening") setState("idle","Online","Awaiting command");
+    };
+    try{ recog.start(); }catch(e){ setState("idle","Online","Microphone unavailable"); }
+  });
+
+  /* ---------- God's Eye globe (wireframe for the real brain graph) ---------- */
+  var globeRunning = false, globeRot = 0;
+  function drawGlobe(now){
+    if(!globeRunning) return;
+    var gc = $("globeCanvas");
+    if(!gc){ globeRunning = false; return; }
+    var gtx = gc.getContext("2d");
+    var W = gc.width, C = W/2, R = W*0.40, u = W/680;
+    gtx.clearRect(0,0,W,W);
+    if(!reduced) globeRot += 0.0016;
+    var gg = gtx.createRadialGradient(C - R*0.3, C - R*0.3, R*0.1, C, C, R);
+    gg.addColorStop(0, "rgba(40,140,200,0.35)");
+    gg.addColorStop(0.7, "rgba(10,50,90,0.5)");
+    gg.addColorStop(1, "rgba(4,20,40,0.65)");
+    gtx.fillStyle = gg;
+    gtx.beginPath(); gtx.arc(C, C, R, 0, Math.PI*2); gtx.fill();
+    gtx.strokeStyle = "rgba(120,225,255,0.75)"; gtx.lineWidth = 2*u;
+    gtx.shadowColor = "rgba(63,210,255,.7)"; gtx.shadowBlur = 16*u;
+    gtx.stroke(); gtx.shadowBlur = 0;
+    gtx.strokeStyle = "rgba(63,210,255,0.28)"; gtx.lineWidth = 1*u;
+    for(var la=-60; la<=60; la+=30){
+      var yy = C + Math.sin(la*Math.PI/180)*R;
+      var rx = Math.cos(la*Math.PI/180)*R;
+      gtx.beginPath(); gtx.ellipse(C, yy, rx, rx*0.16, 0, 0, Math.PI*2); gtx.stroke();
+    }
+    for(var lo=0; lo<6; lo++){
+      var ph = globeRot + lo*Math.PI/6;
+      var rxx = Math.abs(Math.cos(ph))*R;
+      gtx.beginPath(); gtx.ellipse(C, C, Math.max(rxx, 1), R, 0, 0, Math.PI*2); gtx.stroke();
+    }
+    requestAnimationFrame(drawGlobe);
+  }
+  function startGlobe(){
+    if(globeRunning) return;
+    globeRunning = true;
+    requestAnimationFrame(drawGlobe);
+  }
+  function stopGlobe(){ globeRunning = false; }
+
+  /* ---------- boot: ask the server who we are ---------- */
+  if(hasAnime && !reduced){
+    /* opacity only — the cluster's transform belongs to hover-float */
+    window.anime({ targets: "#cluster", opacity: [0, 1], duration: 700, easing: "easeOutQuad" });
+  }
+  refreshStatus();
+})();
 </script>
 </body>
 </html>
