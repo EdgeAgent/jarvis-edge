@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-label="Diagram — swappable brain architecture: Brain talks to an LLM backend interface, served by local Qwen or any OpenAI-compatible endpoint">
+  <defs>
+    <marker id="baArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#e8b33c"/>
+    </marker>
+    <pattern id="baGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#101e30" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="960" height="560" fill="#060a12"/>
+  <rect width="960" height="560" fill="url(#baGrid)" opacity="0.6"/>
+  <rect x="10" y="10" width="940" height="540" fill="none" stroke="#22364e" stroke-width="2"/>
+
+  <text x="34" y="52" font-family="'Courier New', monospace" font-size="22" letter-spacing="3" fill="#f2f6fa">SWAPPABLE BRAIN &#8212; ONE INTERFACE, ANY MODEL</text>
+  <line x1="24" y1="70" x2="936" y2="70" stroke="#e8b33c" stroke-width="2" opacity="0.6"/>
+
+  <!-- flow row -->
+  <g font-family="'Courier New', monospace">
+    <g>
+      <rect x="34" y="120" width="150" height="84" fill="#0d1626" stroke="#4dd8ff" stroke-width="2"/>
+      <text x="109" y="156" text-anchor="middle" font-size="19" fill="#f2f6fa">KEVIN</text>
+      <text x="109" y="182" text-anchor="middle" font-size="13" fill="#8fa5ba">VOICE / TEXT</text>
+    </g>
+    <line x1="184" y1="162" x2="222" y2="162" stroke="#e8b33c" stroke-width="3" marker-end="url(#baArrow)"/>
+    <g>
+      <rect x="230" y="120" width="170" height="84" fill="#0d1626" stroke="#35d3bd" stroke-width="2"/>
+      <text x="315" y="156" text-anchor="middle" font-size="19" fill="#f2f6fa">VOICE LOOP</text>
+      <text x="315" y="182" text-anchor="middle" font-size="13" fill="#8fa5ba">EARS &#183; VAD &#183; MOUTH</text>
+    </g>
+    <line x1="400" y1="162" x2="438" y2="162" stroke="#e8b33c" stroke-width="3" marker-end="url(#baArrow)"/>
+    <g>
+      <rect x="446" y="120" width="190" height="84" fill="#131f33" stroke="#e8b33c" stroke-width="2.5"/>
+      <text x="541" y="156" text-anchor="middle" font-size="19" fill="#ffe9a8">BRAIN</text>
+      <text x="541" y="182" text-anchor="middle" font-size="13" fill="#8fa5ba">MEMORY &#183; GATE &#183; PLANS</text>
+    </g>
+    <line x1="636" y1="162" x2="674" y2="162" stroke="#e8b33c" stroke-width="3" marker-end="url(#baArrow)"/>
+    <g>
+      <rect x="682" y="120" width="244" height="84" fill="#0d1626" stroke="#9fd8cf" stroke-width="2"/>
+      <text x="804" y="156" text-anchor="middle" font-size="19" fill="#f2f6fa">LLM BACKEND</text>
+      <text x="804" y="182" text-anchor="middle" font-size="13" fill="#8fa5ba">jarvis/llm.py &#183; ONE INTERFACE</text>
+    </g>
+  </g>
+
+  <!-- branches -->
+  <line x1="804" y1="204" x2="804" y2="238" stroke="#e8b33c" stroke-width="3"/>
+  <line x1="268" y1="238" x2="804" y2="238" stroke="#e8b33c" stroke-width="3"/>
+  <line x1="268" y1="238" x2="268" y2="272" stroke="#e8b33c" stroke-width="3" marker-end="url(#baArrow)"/>
+  <line x1="700" y1="238" x2="700" y2="272" stroke="#e8b33c" stroke-width="3" marker-end="url(#baArrow)"/>
+
+  <g font-family="'Courier New', monospace">
+    <rect x="84" y="280" width="368" height="118" fill="#131f33" stroke="#e8b33c" stroke-width="2.5"/>
+    <text x="268" y="316" text-anchor="middle" font-size="19" fill="#ffe9a8">QWEN4-35B-A3B &#183; LOCAL</text>
+    <text x="268" y="344" text-anchor="middle" font-size="14" fill="#cfe8e2">llama-server &#183; 127.0.0.1:8080/v1</text>
+    <text x="268" y="370" text-anchor="middle" font-size="14" fill="#35d3bd">DEFAULT &#183; FREE FOREVER &#183; APACHE-2.0</text>
+
+    <rect x="516" y="280" width="368" height="118" fill="#0d1626" stroke="#22364e" stroke-width="2"/>
+    <text x="700" y="316" text-anchor="middle" font-size="19" fill="#f2f6fa">ANY OPENAI-COMPATIBLE</text>
+    <text x="700" y="344" text-anchor="middle" font-size="14" fill="#8fa5ba">CONFIG SWAP &#183; base_url + model</text>
+    <text x="700" y="370" text-anchor="middle" font-size="14" fill="#8fa5ba">NO CODE CHANGE</text>
+  </g>
+
+  <!-- grounding rule -->
+  <rect x="84" y="424" width="800" height="56" fill="#0d1626" stroke="#35d3bd" stroke-width="1.5"/>
+  <text x="480" y="459" text-anchor="middle" font-family="'Courier New', monospace" font-size="16" fill="#9fd8cf">ENDPOINT DOWN &#8594; DETERMINISTIC FALLBACK &#8212; NEVER FABRICATED TEXT</text>
+
+  <!-- caption -->
+  <rect x="10" y="516" width="940" height="34" fill="#0d1626"/>
+  <text x="480" y="539" text-anchor="middle" font-family="'Courier New', monospace" font-size="15" letter-spacing="2" fill="#7d8ea3">DIAGRAM &#8212; THE BRAIN COMPOSES ONLY FROM RECALLED MEMORY CONTEXT</text>
+</svg>

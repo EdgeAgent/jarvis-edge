@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="JARVIS — local-first AI command center, Qwen-powered brain">
+  <defs>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffe9a8"/>
+      <stop offset="45%" stop-color="#e8b33c"/>
+      <stop offset="100%" stop-color="#8a5f10"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e8b33c" stop-opacity="0.35"/>
+      <stop offset="70%" stop-color="#e8b33c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#e8b33c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0a1220"/>
+      <stop offset="55%" stop-color="#060a12"/>
+      <stop offset="100%" stop-color="#04070d"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#122335" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="360" fill="url(#bgGrad)"/>
+  <rect width="1280" height="360" fill="url(#grid)" opacity="0.55"/>
+
+  <!-- HUD corner brackets -->
+  <g stroke="#e8b33c" stroke-width="3" fill="none" opacity="0.9">
+    <path d="M18 52 V22 Q18 18 22 18 H52"/>
+    <path d="M1228 18 H1258 Q1262 18 1262 22 V52"/>
+    <path d="M1262 308 V338 Q1262 342 1258 342 H1228"/>
+    <path d="M52 342 H22 Q18 342 18 338 V308"/>
+  </g>
+
+  <!-- Reactor core (pie-core: segmented rings) -->
+  <g transform="translate(196 180)">
+    <circle r="158" fill="url(#halo)"/>
+    <circle r="126" fill="none" stroke="#e8b33c" stroke-width="16" stroke-dasharray="52 12" opacity="0.95" transform="rotate(-90)"/>
+    <circle r="126" fill="none" stroke="#0a1220" stroke-width="16" stroke-dasharray="2 62" opacity="0.6" transform="rotate(-90)"/>
+    <circle r="98" fill="none" stroke="#35d3bd" stroke-width="10" stroke-dasharray="30 16" opacity="0.85" transform="rotate(24)"/>
+    <circle r="72" fill="none" stroke="#4dd8ff" stroke-width="7" stroke-dasharray="66 20" opacity="0.8" transform="rotate(-38)"/>
+    <circle r="46" fill="none" stroke="#e8b33c" stroke-width="3" stroke-dasharray="4 7" opacity="0.9"/>
+    <circle r="34" fill="url(#coreGlow)"/>
+    <circle r="15" fill="#fff6d8"/>
+    <g stroke="#e8b33c" stroke-width="2" opacity="0.75">
+      <line x1="0" y1="-146" x2="0" y2="-134"/>
+      <line x1="0" y1="134" x2="0" y2="146"/>
+      <line x1="-146" y1="0" x2="-134" y2="0"/>
+      <line x1="134" y1="0" x2="146" y2="0"/>
+    </g>
+  </g>
+
+  <!-- Title block -->
+  <text x="392" y="168" font-family="Arial, Helvetica, sans-serif" font-size="96" font-weight="bold" letter-spacing="16" fill="#f2f6fa">JARVIS</text>
+  <text x="396" y="222" font-family="Arial, Helvetica, sans-serif" font-size="31" fill="#9fd8cf">Local-first AI command center &#8212; Qwen-powered brain</text>
+  <line x1="398" y1="246" x2="1180" y2="246" stroke="#e8b33c" stroke-width="2" opacity="0.65"/>
+  <text x="396" y="284" font-family="'Courier New', monospace" font-size="19" letter-spacing="2" fill="#7d8ea3">SWAPPABLE LLM BRAIN &#183; QWEN4-35B-A3B LOCAL DEFAULT &#183; APPROVAL-GATED</text>
+  <text x="396" y="316" font-family="'Courier New', monospace" font-size="19" letter-spacing="2" fill="#7d8ea3">VOICE-FIRST &#183; GROUNDED OR SILENT &#183; 200 TESTS PASSING</text>
+
+  <!-- status readout -->
+  <g font-family="'Courier New', monospace" font-size="16" fill="#35d3bd">
+    <circle cx="1096" cy="66" r="6" fill="#35d3bd"/>
+    <text x="1112" y="72">SYS &#183; ONLINE</text>
+  </g>
+</svg>

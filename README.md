@@ -1,3 +1,16 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="JARVIS — local-first AI command center, Qwen-powered brain" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/tests-200%20passing-brightgreen?style=for-the-badge" alt="200 tests passing">
+  <img src="https://img.shields.io/badge/brain-Qwen4--35B--A3B-6C3CE9?style=for-the-badge" alt="Brain: Qwen4-35B-A3B">
+  <img src="https://img.shields.io/badge/local--first-offline%20voice%20loop-0AA2C0?style=for-the-badge" alt="Local-first: offline voice loop">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6?style=for-the-badge" alt="Platform: Windows and Linux">
+  <img src="https://img.shields.io/badge/branch-jarvis--qwen--brain-E8B33C?style=for-the-badge" alt="Branch: jarvis-qwen-brain">
+</p>
+
 # Jarvis — Kevin's personal voice assistant
 
 **Jarvis is a full voice front-end to EVERYTHING Pip does — not a
@@ -20,6 +33,31 @@ boundary of it.
 > `form = "roboto-head"`, `docs/PRESENCE.md`); old names survive
 > only as legacy aliases. Any "orb" still printed below is stale
 > wording under this note.
+
+## Inside the HUD
+
+*UI concept visuals (SVG, drawn to the spec in `docs/PRESENCE.md` and
+the Dec 14 HUD research) — the reactor-core command center, the
+swappable-brain wiring, and God's Eye mode.*
+
+**The command center** — the pie-core's ring segments are live data
+(task progress, worker count, queue depth); motion, not colour, says
+which state Jarvis is in:
+
+![Reactor-core command center — UI concept visual](docs/assets/panel-command-center.svg)
+
+**The swappable brain** — the Brain talks to one LLM-backend
+interface; tonight's build wires Kevin's local Qwen4-35B-A3B as the
+default, and any OpenAI-compatible endpoint is a config swap
+(`docs/LLM-BRAIN.md`):
+
+![Swappable-brain architecture diagram](docs/assets/panel-brain-architecture.svg)
+
+**God's Eye** — a mode, not the resting face: live feeds, map and
+tracking under one reticle, with gold reserved for the moments that
+need Kevin's call:
+
+![God's Eye mode — UI concept visual](docs/assets/panel-gods-eye.svg)
 
 ## The laws this architecture serves
 
